@@ -1,0 +1,180 @@
+# Auriga
+
+**御者握缰，四马同向。**
+
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+Auriga 是一个轻量、可改造的 AI 智能体运行框架（agent harness）：智能体主循环、工具调用、模型接入、配置和 CLI 都在一个可读的小核心里。名字取自拉丁语“御者”（也是御夫座）——模型负责奔跑，缰绳在你手里。
+
+> 当前版本 **v0.1.0**：最小可运行闭环已经跑通，功能刻意保持克制，方便边读边改。路线图见文末。
+
+## 它现在能做什么
+
+- **主循环**：组装消息 → 调模型 → 执行模型请求的工具 → 把结果回填 → 再调模型，直到模型给出最终回答或达到 `maxSteps`。
+- **OpenAI 兼容模型接入**：默认指向 DeepSeek（`https://api.deepseek.com`，`deepseek-chat`），任何 OpenAI 兼容的 `/chat/completions` 服务都能通过 `baseUrl` 接入。
+- **两个内置工具**：
+  - `read_file`：带行号读取工作区内的 UTF-8 文本文件，支持 `start_line` / `end_line` 分页。
+  - `list_dir`：列出工作区内的目录条目。
+- **工作区边界**：工具只接受工作区内的真实路径（经过 `realpath` 校验，`../` 和符号链接逃逸都会被拒绝）。
+- **错误回填**：未知工具、非法 JSON 参数、文件不存在等都会变成工具结果文本返回给模型，让它自行纠正，而不是让进程崩溃。
+- **配置与 CLI**：单次任务式命令行入口，支持 `--config`、`--model`、`--help`、`--version`。
+- **离线测试**：6 个用例，用脚本化的假模型和本地 HTTP 桩覆盖循环、工具执行、越界防护、错误恢复、步数上限和协议映射。
+
+尚未实现（见路线图）：写文件/执行命令工具、权限审批、流式输出、会话持久化、上下文压缩、子代理、插件系统、MCP。
+
+## 快速开始
+
+要求 **Node.js ≥ 22.18**（开发与测试直接用 Node 原生 TypeScript 类型剥离运行 `.ts`，无需先编译）。
+
+```sh
+git clone https://github.com/YimoLab/auriga-harness.git
+cd auriga-harness
+npm install
+cp auriga.config.example.json auriga.config.json
+```
+
+设置 API 密钥（名称由配置里的 `provider.apiKeyEnv` 决定，默认 `DEEPSEEK_API_KEY`）：
+
+```powershell
+# PowerShell
+$env:DEEPSEEK_API_KEY = "sk-your-key"
+npm run dev -- "读取 README.md，用三句话总结这个项目"
+```
+
+```sh
+# bash / zsh
+export DEEPSEEK_API_KEY="sk-your-key"
+npm run dev -- "读取 README.md，用三句话总结这个项目"
+```
+
+运行过程中，工具调用会实时打印到 stderr，最终回答输出到 stdout：
+
+```text
+→ read_file {"path":"README.md"}
+← 1	# Auriga (+120 more line(s))
+最终回答……
+```
+
+也可以先构建再运行编译产物，或者链接成全局命令：
+
+```sh
+npm run build
+node dist/cli.js "列出仓库根目录并说明每个条目是什么"
+
+npm link            # 之后直接使用：auriga "你的任务"
+auriga --help
+```
+
+### 使用本地或第三方 OpenAI 兼容服务
+
+改 `auriga.config.json` 里的 `provider` 即可。密钥环境变量名也可以自定义：
+
+```json
+{
+  "provider": {
+    "baseUrl": "http://127.0.0.1:11434/v1",
+    "model": "your-model",
+    "apiKeyEnv": "LOCAL_LLM_API_KEY",
+    "timeoutMs": 120000
+  }
+}
+```
+
+`baseUrl` 指向回环地址（localhost / 127.0.0.1 / ::1）且对应环境变量为空时，不发送 `Authorization` 头，方便接本地推理服务；指向远程地址却缺少密钥时，CLI 会直接报错并说明该设置哪个变量。
+
+## 配置参考
+
+把 `auriga.config.example.json` 复制为 `auriga.config.json`（已加入 `.gitignore`，不会误提交）。字段说明：
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `provider.baseUrl` | `https://api.deepseek.com` | OpenAI 兼容服务地址；请求发往 `<baseUrl>/chat/completions` |
+| `provider.model` | `deepseek-chat` | 模型名，可被 `--model` 覆盖 |
+| `provider.apiKeyEnv` | `DEEPSEEK_API_KEY` | 保存 API 密钥的环境变量名 |
+| `provider.timeoutMs` | `120000` | 单次模型请求超时（毫秒） |
+| `agent.maxSteps` | `12` | 主循环最多调用模型的轮数 |
+| `agent.workspaceRoot` | `.` | 工具可访问的工作区根目录，相对路径按配置文件所在目录解析 |
+| `agent.systemPrompt` | 内置提示词 | 给模型的系统提示词 |
+
+## 架构
+
+```text
+你 ──任务──▶ CLI (src/cli.ts)
+                │  读配置、解析 API 密钥
+                ▼
+            runAgent (src/loop.ts)
+                │  1. 系统提示 + 用户消息 + 工具清单 ──▶ LlmClient.chat()
+                │  2. 没有工具调用 ──▶ 返回最终回答
+                │  3. 有工具调用 ──▶ ToolRegistry.execute() ──▶ 结果写回 tool 消息
+                └─ 重复第 1 步，直到完成或达到 maxSteps
+```
+
+```text
+auriga-harness/
+├─ src/
+│  ├─ cli.ts       命令行入口：参数解析、配置加载、事件打印
+│  ├─ loop.ts      智能体主循环 runAgent()
+│  ├─ llm.ts       OpenAiCompatClient：OpenAI 兼容协议映射与错误处理
+│  ├─ tools.ts     ToolRegistry + 内置工具 read_file / list_dir
+│  ├─ config.ts    配置加载、默认值与校验
+│  ├─ types.ts     消息、工具、LLM 客户端接口
+│  └─ index.ts     库入口，导出以上模块
+├─ test/           node:test 测试（loop.test.ts、llm.test.ts）
+├─ auriga.config.example.json
+├─ LICENSE         Apache-2.0
+└─ NOTICE
+```
+
+核心抽象只有三个，都是接口，替换很容易：
+
+- `LlmClient`（`src/types.ts`）：`chat(request) => { content, toolCalls }`。想接 Anthropic、Gemini 或本地模型，写一个新的实现即可。
+- `ToolDefinition` / `ToolRegistry`（`src/tools.ts`）：一个工具 = 名称 + 描述 + JSON Schema 参数 + 执行函数。注册进 `ToolRegistry`，模型就能看见并调用它。
+- `AgentEvent`（`src/loop.ts`）：循环向外发出 `assistant`、`tool_result`、`final` 事件；CLI 用它打印进度，将来接 Web UI 或日志也只依赖这层事件。
+
+## 添加你自己的工具
+
+在 `src/tools.ts` 里照着写一个对象，再注册进 `builtinTools()`：
+
+```ts
+import type { ToolDefinition } from "./types.ts";
+
+export const wordCountTool: ToolDefinition = {
+  name: "word_count",
+  description: "Count the whitespace-separated words in a UTF-8 file inside the workspace.",
+  parameters: {
+    type: "object",
+    properties: { path: { type: "string", description: "File path relative to the workspace root." } },
+    required: ["path"],
+    additionalProperties: false,
+  },
+  async execute(args, ctx) {
+    const { readFile } = await import("node:fs/promises");
+    const path = await import("node:path");
+    const target = path.resolve(ctx.workspaceRoot, String(args.path));
+    const text = await readFile(target, "utf8");
+    return `${text.split(/\s+/).filter(Boolean).length} words`;
+  },
+};
+```
+
+> 生产工具请复用 `resolveExisting()` 的工作区路径校验，上面的示例为了简洁省略了它。
+
+## 开发
+
+```sh
+npm run typecheck   # tsc --noEmit
+npm run build       # 输出到 dist/
+npm test            # 运行离线测试，不需要 API 密钥
+```
+
+## 路线图
+
+- [x] v0.1 最小闭环：主循环、OpenAI 兼容客户端、`read_file` / `list_dir`、CLI、离线测试
+- [ ] v0.2 动手能力：`write_file`、`edit_file`、`run_command`，加上每次写入/执行前的审批钩子
+- [ ] v0.3 可观测与可恢复：流式输出、JSONL 会话持久化、`--resume`、上下文压缩
+- [ ] v0.4 扩展性：插件注册表、MCP 客户端、子代理与任务计划
+- [ ] v0.5 界面：TUI 或 Web UI
+
+## 许可证
+
+[Apache License 2.0](LICENSE)。你可以自由使用、修改、分发和商用，包括闭源分发；需要保留许可证与版权声明，并附带其中明确的专利授权条款。版权归属见 [NOTICE](NOTICE)。

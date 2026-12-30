@@ -1,0 +1,13 @@
+{
+  "provider": {
+    "baseUrl": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "apiKeyEnv": "DEEPSEEK_API_KEY",
+    "timeoutMs": 120000
+  },
+  "agent": {
+    "maxSteps": 12,
+    "workspaceRoot": ".",
+    "systemPrompt": "You are Auriga, a careful and helpful coding agent. Use the available tools to inspect the workspace before you answer. Paths are relative to the workspace root. When you are done, give a concise final answer."
+  }
+}
