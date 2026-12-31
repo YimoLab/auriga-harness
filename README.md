@@ -6,7 +6,7 @@
 
 Auriga 是一个轻量、可改造的 AI 智能体运行框架（agent harness）：智能体主循环、工具调用、模型接入、配置和 CLI 都在一个可读的小核心里。名字取自拉丁语“御者”（也是御夫座）——模型负责奔跑，缰绳在你手里。
 
-> 当前版本 **v0.1.0**：最小可运行闭环已经跑通，功能刻意保持克制，方便边读边改。路线图见文末。
+> 当前版本 **v0.1.0**：最小可运行闭环已经跑通，功能刻意保持克制，方便边读边改。路线图见文末；需求、工作分解与架构决策分别见 [PRD](docs/PRD.md)、[WBS](docs/WBS.md) 与 [ADR 索引](docs/adr/README.md)。
 
 ## 它现在能做什么
 
@@ -169,11 +169,13 @@ npm test            # 运行离线测试，不需要 API 密钥
 
 ## 路线图
 
+后续范围与优先级以 [PRD](docs/PRD.md) 和 [WBS](docs/WBS.md) 为准：
+
 - [x] v0.1 最小闭环：主循环、OpenAI 兼容客户端、`read_file` / `list_dir`、CLI、离线测试
-- [ ] v0.2 动手能力：`write_file`、`edit_file`、`run_command`，加上每次写入/执行前的审批钩子
-- [ ] v0.3 可观测与可恢复：流式输出、JSONL 会话持久化、`--resume`、上下文压缩
-- [ ] v0.4 扩展性：插件注册表、MCP 客户端、子代理与任务计划
-- [ ] v0.5 界面：TUI 或 Web UI
+- [ ] v0.2 动手能力与稳定内核：无状态 `runTurn` 事件流、工具流水线与权限审批、`write_file` / `edit_file` / `run_command`（Windows 优先）、结构化结果与取消、`--approval-policy`、发布 v0.2.0
+- [ ] v0.3 可观测与可恢复：流式输出、`--output-format stream-json`、JSONL 会话持久化、`--resume`、上下文压缩、插件安全边界、流式工具参数
+- [ ] v0.4 扩展性：插件注册表、MCP 客户端、子代理与任务计划、第二模型 Provider、TUI 时间盒 spike
+- [ ] v0.5 界面：由 v0.4 后的 spike 结论决定 TUI 或 Web UI 的范围
 
 ## 许可证
 
