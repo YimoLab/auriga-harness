@@ -12,15 +12,19 @@ Auriga 是一个轻量、可改造的 AI 智能体运行框架（agent harness�
 
 - **主循环**：组装消息 → 调模型 → 执行模型请求的工具 → 把结果回填 → 再调模型，直到模型给出最终回答或达到 `maxSteps`。
 - **OpenAI 兼容模型接入**：默认指向 DeepSeek（`https://api.deepseek.com`，`deepseek-chat`），任何 OpenAI 兼容的 `/chat/completions` 服务都能通过 `baseUrl` 接入。
-- **两个内置工具**：
+- **五个内置工具（v0.2）**：
   - `read_file`：带行号读取工作区内的 UTF-8 文本文件，支持 `start_line` / `end_line` 分页。
   - `list_dir`：列出工作区内的目录条目。
+  - `write_file`：在工作区内创建或覆盖文本文件（`risk: write`，需审批，上限 1 MiB）。
+  - `edit_file`：工作区内精确字符串替换（`risk: write`，需审批；默认唯一匹配，`replace_all: true` 才全替换）。
+  - `run_command`：在 workspace 内运行程序（`risk: exec`，需审批；默认不经 shell、超时 60 秒、输出截断、取消时终止进程树）。
 - **工作区边界**：工具只接受工作区内的真实路径（经过 `realpath` 校验，`../` 和符号链接逃逸都会被拒绝）。
 - **错误回填**：未知工具、非法 JSON 参数、文件不存在等都会变成工具结果文本返回给模型，让它自行纠正，而不是让进程崩溃。
+- **工具流水线与审批**：解析与 Schema 校验 → 审批（`deny` / `allow_once` / `allow_session`，无回调或异常时 fail-closed）→ 执行 → 结构化 `ToolResult` 与事件；`runTurn` 回合开始冻结工具快照，多个工具调用按模型顺序串行处理。
 - **配置与 CLI**：单次任务式命令行入口，支持 `--config`、`--model`、`--help`、`--version`。
-- **离线测试**：6 个用例，用脚本化的假模型和本地 HTTP 桩覆盖循环、工具执行、越界防护、错误恢复、步数上限和协议映射。
+- **离线测试**：62 个用例，用脚本化的假模型和本地 HTTP 桩覆盖主循环、事件协议、审批、工具流水线、内置工具、越界防护、超时截断与取消、错误恢复、步数上限和协议映射。
 
-尚未实现（见路线图）：写文件/执行命令工具、权限审批、流式输出、会话持久化、上下文压缩、子代理、插件系统、MCP。
+尚未实现（见路线图）：CLI 事件驱动与交互式审批卡、`--approval-policy`、流式输出、会话持久化、上下文压缩、子代理、插件系统、MCP。
 
 ## 快速开始
 
@@ -115,11 +119,12 @@ auriga-harness/
 │  ├─ cli.ts       命令行入口：参数解析、配置加载、事件打印
 │  ├─ loop.ts      智能体主循环 runAgent()
 │  ├─ llm.ts       OpenAiCompatClient：OpenAI 兼容协议映射与错误处理
-│  ├─ tools.ts     ToolRegistry + 内置工具 read_file / list_dir
+│  ├─ tools.ts     ToolRegistry + 内置工具 read_file / list_dir / write_file / edit_file / run_command
+│  ├─ core/        无状态回合内核：contracts、events、turn、errors、validation、pipeline、tool-catalog、approval/
 │  ├─ config.ts    配置加载、默认值与校验
 │  ├─ types.ts     消息、工具、LLM 客户端接口
 │  └─ index.ts     库入口，导出以上模块
-├─ test/           node:test 测试（loop.test.ts、llm.test.ts）
+├─ test/           node:test 测试（9 个测试文件，62 条用例）
 ├─ auriga.config.example.json
 ├─ LICENSE         Apache-2.0
 └─ NOTICE

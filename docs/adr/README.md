@@ -5,3 +5,4 @@
 | 编号 | 标题 | 状态 | 日期 |
 |---|---|---|---|
 | [ADR-0001](./0001-turn-kernel-boundary.md) | 单轮内核边界与依赖注入 | 已接受 | 2026-12-31 |
+| [ADR-0002](./0002-command-execution-and-approval-defaults.md) | 命令执行策略与审批默认值 | 已接受 | 2026-12-31 |

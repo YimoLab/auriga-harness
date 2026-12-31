@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.2.3（Q-1–Q-8 已定稿） |
+| 文档版本 | v1.2.4（Q-1–Q-8 已定稿） |
 | 编写日期 | 2026-12-30 |
 | 需求基线 | [PRD.md](./PRD.md) v1.2 |
 | 代码基线 | v0.1.0，提交 `1b300e9`（`origin/main`） |
 | 规划范围 | v0.2.0 内核边界 → v0.3.0 会话与可恢复 → v0.4.0 扩展与多代理，以及贯穿的工程质量工作 |
-| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、1.2.1–1.2.5、1.3、1.4.1–1.4.5、5.1 已完成；下一步从 1.5.x 写/改/执行工具开始 |
+| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、1.2.1–1.2.5、1.3、1.4.1–1.4.5、1.5.1–1.5.4、5.1 已完成；下一步从 1.6.1 CLI 事件驱动与审批交互开始 |
 
 ---
 
@@ -73,10 +73,10 @@
 | 1.4.3 | 审批类型、回调与 fail-closed | `approval/types.ts` + `broker.ts`：`deny` / `allow_once` / `allow_session` 请求与决策；无审批回调时需审批工具直接拒绝并给出明确错误；不提供任何静默默认放行；单测。**已于 2026-12-31 完成**：`src/core/approval/types.ts`、`src/core/approval/broker.ts` + `test/approval.test.ts` | 1.1.1 | 0.50 |
 | 1.4.4 | 工具执行流水线 | `pipeline.ts`：校验 → 策略 / 审批 → 执行（带 signal / 进度）→ 结构化结果 → 事件；每阶段可单测；拒审批时执行函数不被调用；执行异常捕获为 `isError`。**已于 2026-12-31 完成**：`src/core/pipeline.ts` + `test/pipeline.test.ts` | 1.4.1–1.4.3 | 0.75 |
 | 1.4.5 | 工具目录快照与 `toolCallId` 关联 | turn 开始时固定工具目录快照；每次工具调用唯一 `toolCallId`；`tool_call_start` 与 `tool_result` 成对；同一助手回复的多个 tool calls 按文档化策略处理并逐个给出结果 / 错误；单测。**已于 2026-12-31 完成**：`src/core/tool-catalog.ts` + `test/tool-catalog.test.ts`；`runTurn` 改为经 `ToolCatalog` 快照解析工具，多调用按模型顺序串行处理 | 1.4.4 | 0.50 |
-| 1.5.1 | `write_file` 工具 | 工作区内创建 / 覆盖（`realpath` 边界，防符号链接越界）；大小上限；返回字节数或结构化错误；测试正常、越界、符号链接、超限、拒审批不落盘 | 1.4.4 | 0.50 |
-| 1.5.2 | `edit_file` 工具 | 工作区内字符串替换；**默认唯一匹配，0 次 / 多次均返回明确错误；提供显式 `replace_all: true` 选项（默认 `false`）替换全部匹配**（Q-3 已定稿）；测试唯一匹配成功、0 匹配失败、多匹配未置位失败、多匹配置位全部替换、越界、拒审批不改文件 | 1.4.4 | 0.50 |
-| 1.5.3 | `run_command` 工具 | **给模型调用的执行工具**（非 `auriga` CLI 入口）：模型在 agent 循环中调用，在 workspace cwd 运行 `npm test` 等命令；**默认不经 shell（`spawn(program, args)`），需要管道 / 重定向时参数显式开启；超时默认 60 秒、可配置**（Q-1 已定稿）；输出截断、退出码、stdout / stderr 结构化返回；取消时终止子进程（Windows 下进程树）；测试正常退出、非零退出、超时（默认 60s）、截断、取消、拒审批不启动进程、元字符不被解释 | 1.4.4 | 1.00 |
-| 1.5.4 | ADR-0002 命令执行策略与审批默认值 | 写入已确认决定：`run_command` 默认不经 shell、超时默认 60s、截断上限；审批三选项（拒绝 / 本次允许 / 会话内允许）且非 TTY 默认拒绝；`edit_file` 多匹配报错并提供显式 `replace_all`；更新示例配置 | 1.5.3 | 0.25 |
+| 1.5.1 | `write_file` 工具 | 工作区内创建 / 覆盖（`realpath` 边界，防符号链接越界）；大小上限；返回字节数或结构化错误；测试正常、越界、符号链接、超限、拒审批不落盘。**已于 2026-12-31 完成**：`src/tools.ts` 新增 `writeFileTool`（`risk: "write"`、1 MiB 上限、父目录 realpath 边界、拒写符号链接与非普通文件、返回字节数）；`test/tools.test.ts` 覆盖正常写入 / 越界 / 缺父目录 / 超限 / 非普通文件 / 符号链接 / 拒审批不落盘 / 审批放行写入 | 1.4.4 | 0.50 |
+| 1.5.2 | `edit_file` 工具 | 工作区内字符串替换；**默认唯一匹配，0 次 / 多次均返回明确错误；提供显式 `replace_all: true` 选项（默认 `false`）替换全部匹配**（Q-3 已定稿）；测试唯一匹配成功、0 匹配失败、多匹配未置位失败、多匹配置位全部替换、越界、拒审批不改文件。**已于 2026-12-31 完成**：`editFileTool`（`risk: "write"`、`old_string` 非空、0 次 / 多次报错、显式 `replace_all` 全替换、编辑后超限报错）；`test/tools.test.ts` 覆盖唯一 / 0 次 / 多次未置位 / 多次置位 / 越界 / 缺文件 / 非法参数 / 拒审批不改 | 1.4.4 | 0.50 |
+| 1.5.3 | `run_command` 工具 | **给模型调用的执行工具**（非 `auriga` CLI 入口）：模型在 agent 循环中调用，在 workspace cwd 运行 `npm test` 等命令；**默认不经 shell（`spawn(program, args)`），需要管道 / 重定向时参数显式开启；超时默认 60 秒、可配置**（Q-1 已定稿）；输出截断、退出码、stdout / stderr 结构化返回；取消时终止子进程（Windows 下进程树）；测试正常退出、非零退出、超时（默认 60s）、截断、取消、拒审批不启动进程、元字符不被解释。**已于 2026-12-31 完成**：`runCommandTool`（`risk: "exec"`、默认 `spawn(program, args)` 无 shell、`shell: true` 显式开启、`timeout_ms` 默认 60 000、`MAX_COMMAND_OUTPUT_CHARS = 20 000` 截断、Windows `taskkill /T /F` 与 POSIX 进程组杀树、结构化 `details`）；`test/tools.test.ts` 覆盖退出码 / cwd / 元字符字面量 / shell:true / 超时 / 截断 / 取消杀进程 / 拒审批不启动 | 1.4.4 | 1.00 |
+| 1.5.4 | ADR-0002 命令执行策略与审批默认值 | 写入已确认决定：`run_command` 默认不经 shell、超时默认 60s、截断上限；审批三选项（拒绝 / 本次允许 / 会话内允许）且非 TTY 默认拒绝；`edit_file` 多匹配报错并提供显式 `replace_all`；更新示例配置。**已于 2026-12-31 完成**：`docs/adr/0002-command-execution-and-approval-defaults.md` 已接受并登记到 ADR 索引；`allBuiltinTools()` 导出五个内置工具 | 1.5.3 | 0.25 |
 | 1.6.1 | CLI 事件驱动与审批交互 | CLI 只订阅 `AgentEvent` 渲染，不读内核内部状态；TTY 审批卡显示工具名 / 参数摘要 / 风险，v0.2 提供“拒绝 / 本次允许”两个选项（`allow_session` 类型已在契约中保留，会话级授权由 2.3 在 v0.3 落地）；非 TTY 默认拒绝并提示；保留 `-c`、`-m`、`-h`、`-v`；进度 stderr、最终回答 stdout；退出码区分用法 / 配置 / 运行失败 / 取消 | 1.2.1–1.2.4、1.4.4、1.5.1–1.5.3 | 0.75 |
 | 1.6.2 | 配置、示例与版本 0.2.0 | `loadConfig` 支持新增配置（审批默认、超时、上限）；`auriga.config.example.json`、README、CHANGELOG、`package.json` 版本同步到 0.2.0 | 1.6.1 | 0.25 |
 | 1.7.1 | 内核单测扩展 | 脚本化 fake LLM 场景：成功完成、多步工具循环、未知工具、坏参数、审批拒绝、审批允许、取消、模型触限、工具触限、工具异常、多工具调用；全部离线、无 API key | 1.2.1–1.2.4、1.4.1–1.4.5、1.5.1–1.5.3 | 1.00 |
@@ -332,7 +332,8 @@ flowchart LR
 6. **已完成 1.2.1–1.2.4**：`src/core/events.ts`、`src/core/turn.ts`、`test/events.test.ts`、`test/run-turn.test.ts`；`npm test` 19/19 通过（旧 6 + 新 13）。
 7. **已完成 1.2.5 / 1.3 / 1.4.1**：`runAgent` 改为 `runTurn` 薄包装；`OpenAiCompatClient` 迁移新契约并新增 `ProviderError`；内置工具迁移到新 `ToolDefinition`；`npm test` 24/24 通过。
 8. **已完成 1.4.2–1.4.5**：`src/core/validation.ts`、`src/core/approval/{types,broker}.ts`、`src/core/pipeline.ts`、`src/core/tool-catalog.ts` 与四个对应测试文件；`runTurn` 改为经 `ToolCatalog` 快照解析工具并按模型顺序串行处理多调用；`npm test` 50/50 通过。
-9. **下一步（M1 实现）**：推进 `1.5.1 write_file`、`1.5.2 edit_file`、`1.5.3 run_command`、`1.5.4 ADR-0002`，随后进入 `1.6.x` CLI 事件驱动与审批交互。
+9. **已完成 1.5.1–1.5.4**：`src/tools.ts` 新增 `write_file` / `edit_file` / `run_command` 与 `allBuiltinTools()`，`test/tools.test.ts` 12 条用例，`docs/adr/0002-command-execution-and-approval-defaults.md` 已接受；`npm test` 62/62 通过。
+10. **下一步（M1 实现）**：推进 `1.6.1` CLI 事件驱动与审批交互、`1.6.2` 配置与版本 0.2.0，随后 `1.7.x` 测试与发布门禁。
 
 ---
 
@@ -340,6 +341,7 @@ flowchart LR
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.2.4 | 2026-12-31 | 记录 1.5.1–1.5.4 完成：`write_file` / `edit_file` / `run_command` 三工具、ADR-0002；测试增至 62 个 |
 | v1.2.3 | 2026-12-31 | 记录 1.4.2–1.4.5 完成：Schema 校验、审批 broker（fail-closed）、工具执行流水线、工具目录快照与多调用串行处理；测试增至 50 个 |
 | v1.2.2 | 2026-12-31 | 记录 1.2.5 / 1.3 / 1.4.1 完成：`runAgent` 薄包装、Provider 能力与错误归一、内置工具迁移新契约；测试增至 24 个 |
 | v1.2.1 | 2026-12-31 | 记录 1.2.1–1.2.4 完成：事件发射器、`runTurn` 主循环、结构化状态/预算与取消语义；测试增至 19 个；`workspaceRoot` 作为请求可选字段补充进契约 |

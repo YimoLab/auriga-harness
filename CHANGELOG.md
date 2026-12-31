@@ -17,6 +17,9 @@
 - 新增 Provider 能力、错误分类、超时/取消与兼容包装测试，共 5 条。
 - 工具流水线拆分：`validation.ts`（参数解析与 Schema 校验）、`approval/{types,broker}.ts`（审批事件与 fail-closed）、`pipeline.ts`（校验 → 审批 → 执行 → 结构化结果）、`tool-catalog.ts`（回合工具快照与未知工具错误）；`runTurn` 改为经 `ToolCatalog` 解析工具，多工具调用按模型返回顺序串行处理。
 - 新增离线测试：`validation.test.ts`、`approval.test.ts`、`pipeline.test.ts`、`tool-catalog.test.ts`，测试总数增至 50。
+- 动手工具：`write_file`（工作区内创建 / 覆盖，1 MiB 上限，父目录 `realpath` 边界，拒写符号链接与非普通文件，返回写入字节数）、`edit_file`（默认唯一匹配，0 次 / 多次报错，显式 `replace_all: true` 全替换）、`run_command`（默认 `spawn(program, args)` 不经 shell，`shell: true` 显式开启，超时默认 60 000 ms，stdout / stderr 各截断至 20 000 字符，取消 / 超时终止进程树，结构化返回退出码与双流）；三者分别标注 `risk: "write"` / `"write"` / `"exec"`，经流水线审批；`allBuiltinTools()` 导出五个内置工具。
+- 新增离线测试 `tools.test.ts`（12 条），覆盖写入 / 越界 / 符号链接 / 超限 / 非普通文件 / 唯一与多匹配替换 / 退出码与 cwd / 元字符字面量 / `shell: true` / 超时 / 截断 / 取消杀进程 / 拒审批不落盘 / 审批放行；测试总数增至 62。
+- ADR-0002：命令执行策略与审批默认值（`run_command` 默认不经 shell、超时 60 秒、输出截断上限、审批三选项与非 TTY 默认拒绝、`edit_file` 多匹配 `replace_all`）。
 
 ### Changed
 
