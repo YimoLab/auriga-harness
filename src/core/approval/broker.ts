@@ -8,6 +8,7 @@
  * call; the session grant table lands in v0.3 (WBS 2.3).
  */
 import type { ApprovalCallback, ApprovalDecision, ApprovalRequest, IdGenerator } from "../contracts.ts";
+import { awaitWithSignal } from "../abort.ts";
 import type { RunEventEmitter } from "../events.ts";
 import { makeApprovalFailure } from "./types.ts";
 import type { ApprovalBrokerLike, ApprovalInput, ApprovalOutcome } from "./types.ts";
@@ -61,14 +62,19 @@ export class ApprovalBroker implements ApprovalBrokerLike {
     });
 
     let decision: ApprovalDecision = "deny";
-    let outcome: "allow" | "deny" | "unavailable" | "error" | "invalid" = "allow";
+    let outcome: "allow" | "deny" | "unavailable" | "error" | "invalid" | "aborted" = "allow";
     let failure: string | undefined;
 
-    if (this.approve === undefined) {
+    const approve = this.approve;
+    if (approve === undefined) {
       outcome = "unavailable";
     } else {
       try {
-        const read = readDecision(await this.approve(approvalRequest, input.signal));
+        const value = await awaitWithSignal(
+          Promise.resolve(approve(approvalRequest, input.signal)),
+          input.signal,
+        );
+        const read = readDecision(value);
         if (read.invalid) {
           outcome = "invalid";
           decision = "deny";
@@ -77,14 +83,21 @@ export class ApprovalBroker implements ApprovalBrokerLike {
           outcome = decision === "deny" ? "deny" : "allow";
         }
       } catch (error) {
-        outcome = "error";
-        decision = "deny";
-        failure = errorMessage(error);
+        if (input.signal.aborted) {
+          outcome = "aborted";
+          decision = "deny";
+        } else {
+          outcome = "error";
+          decision = "deny";
+          failure = errorMessage(error);
+        }
       }
     }
 
     this.emitter.emit("permission_decision", { requestId, decision });
-    if (input.signal.aborted) return { allowed: false, decision: "deny", requestId, aborted: true };
+    if (outcome === "aborted" || input.signal.aborted) {
+      return { allowed: false, decision: "deny", requestId, aborted: true };
+    }
 
     if (outcome === "allow") {
       return {

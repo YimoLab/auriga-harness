@@ -10,6 +10,7 @@ import type {
   Usage,
 } from "./contracts.ts";
 import type { ChatRequest, ToolCall } from "../types.ts";
+import { awaitWithSignal } from "./abort.ts";
 import { RunEventEmitter } from "./events.ts";
 import { executeToolCall, makeToolLimitResult } from "./pipeline.ts";
 import type { ToolOutcome } from "./pipeline.ts";
@@ -47,6 +48,9 @@ function positiveInt(value: number | undefined, fallback: number, name: string):
 }
 
 function validateRequest(request: AgentTurnRequest): void {
+  if (request.runId !== undefined && (typeof request.runId !== "string" || request.runId.trim() === "")) {
+    throw new TypeError("runId must be a non-empty string when provided");
+  }
   if (typeof request.model !== "string" || request.model.trim() === "") {
     throw new TypeError("model must be a non-empty string");
   }
@@ -122,7 +126,7 @@ export async function runTurn(request: AgentTurnRequest): Promise<AgentRunResult
 
   const clock = request.clock ?? Date.now;
   const idGenerator = request.idGenerator ?? randomUUID;
-  const runId = idGenerator();
+  const runId = request.runId ?? idGenerator();
   const emitter = new RunEventEmitter({
     runId,
     sessionId: request.sessionId,
@@ -172,7 +176,7 @@ export async function runTurn(request: AgentTurnRequest): Promise<AgentRunResult
         messages: cloneMessages(state.messages),
         ...(supportsTools && catalog.size > 0 ? { tools: catalog.specs() } : {}),
       };
-      const response = await client.chat(chatRequest, { signal });
+      const response = await awaitWithSignal(client.chat(chatRequest, { signal }), signal);
       if (signal.aborted) return finish("aborted");
 
       const content = typeof response.content === "string" ? response.content : "";

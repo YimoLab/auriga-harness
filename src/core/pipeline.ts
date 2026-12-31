@@ -10,6 +10,7 @@
  */
 import type { ApprovalCallback, IdGenerator, ToolDefinition, ToolResult } from "./contracts.ts";
 import type { ToolCall } from "../types.ts";
+import { awaitWithSignal } from "./abort.ts";
 import type { RunEventEmitter } from "./events.ts";
 import { ApprovalBroker } from "./approval/broker.ts";
 import { parseAndValidateToolArguments } from "./validation.ts";
@@ -116,7 +117,10 @@ export async function executeToolCall(options: ToolPipelineOptions): Promise<Too
 
   if (signal.aborted) return abortedOutcome(tool.name);
   try {
-    const raw = await tool.execute(parsed.value, { workspaceRoot, signal });
+    const raw = await awaitWithSignal(
+      Promise.resolve(tool.execute(parsed.value, { workspaceRoot, signal })),
+      signal,
+    );
     if (signal.aborted) return abortedOutcome(tool.name);
     const result = normaliseToolResult(raw);
     if (result === undefined) {

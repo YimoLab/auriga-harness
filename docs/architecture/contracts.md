@@ -94,6 +94,7 @@ run_finish
 ```ts
 interface AgentTurnRequest {
   readonly sessionId?: string;
+  readonly runId?: string; // 可选：宿主预留的 run id；缺省由 idGenerator() 生成
   readonly messages: readonly Message[];
   readonly model: string;
   readonly client: LlmClient;
@@ -110,6 +111,7 @@ interface AgentTurnRequest {
 
 | 字段 | 缺省与约束 |
 |---|---|
+| `runId` | 可选（v0.3 新增可选字段）；宿主（会话层）在发起前预留的 run id，用于绑定事件归属；缺省由 `idGenerator()` 生成 |
 | `messages` | 调用方给出完整上下文（含 system/user 历史）；内核只读并在内部复制，结果返回新数组 |
 | `model` | 非空字符串；传给 `client.chat` 与 `run_start.model` |
 | `client` | 唯一模型入口；v0.2 只使用 `chat()`，按非流式响应处理 |

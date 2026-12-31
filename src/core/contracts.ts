@@ -142,6 +142,8 @@ export type IdGenerator = () => string;
  */
 export interface AgentTurnRequest {
   readonly sessionId?: string;
+  /** Pre-reserved run id (WBS 2.2). Generated through idGenerator() when omitted. */
+  readonly runId?: string;
   readonly messages: readonly Message[];
   readonly model: string;
   readonly client: LlmClient;

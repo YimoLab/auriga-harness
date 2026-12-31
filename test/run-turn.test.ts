@@ -6,6 +6,7 @@ import type {
   AgentEvent,
   AgentTurnRequest,
   ApprovalCallback,
+  ApprovalDecision,
   ApprovalRequest,
   LlmCallOptions,
   LlmCapabilities,
@@ -538,4 +539,120 @@ test("runTurn aggregates reported usage when the client supports it", async () =
   });
   assert.equal(result.status, "completed");
   assert.deepEqual(result.usage, { inputTokens: 7, outputTokens: 3 });
+});
+
+test("runTurn uses a pre-reserved runId and validates it", async () => {
+  const client = new ScriptedClient([{ content: "ok", toolCalls: [] }]);
+  const events: AgentEvent[] = [];
+  let generated = 0;
+  const result = await runTurn({
+    runId: "run-reserved",
+    messages: [{ role: "user", content: "hi" }],
+    model: "m",
+    client,
+    tools: [],
+    emit: (event) => events.push(event),
+    clock: () => 1,
+    idGenerator: () => `generated-${++generated}`,
+  });
+  assert.equal(result.runId, "run-reserved");
+  assert.deepEqual(events.map((event) => event.type), ["run_start", "text_delta", "run_finish"]);
+  assert.equal(events.every((event) => event.runId === "run-reserved"), true);
+  assert.equal(generated, 0);
+
+  await assert.rejects(
+    runTurn({ runId: "  ", messages: [], model: "m", client, tools: [] }),
+    /runId must be a non-empty string/,
+  );
+});
+
+test("runTurn aborts a model call that ignores the abort signal", async () => {
+  class StubbornClient implements LlmClient {
+    readonly capabilities = DEFAULT_CAPABILITIES;
+    calls = 0;
+    private release?: (response: ChatResponse) => void;
+    chat(_request: ChatRequest): Promise<ChatResponse> {
+      this.calls += 1;
+      return new Promise<ChatResponse>((resolve) => {
+        this.release = resolve;
+      });
+    }
+    resolveLate(response: ChatResponse): void {
+      this.release?.(response);
+    }
+  }
+  const client = new StubbornClient();
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  const pending = runTurn({
+    messages: [{ role: "user", content: "wait" }],
+    model: "m",
+    client,
+    tools: [],
+    signal: controller.signal,
+    emit: (event) => events.push(event),
+  });
+  assert.equal(client.calls, 1);
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.status, "aborted");
+  assert.deepEqual(events.map((event) => event.type), ["run_start", "run_finish"]);
+
+  client.resolveLate({ content: "too late", toolCalls: [] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events.map((event) => event.type), ["run_start", "run_finish"]);
+  assert.deepEqual(result.messages.map((message) => message.role), ["user"]);
+});
+
+test("runTurn ignores a late approval granted after cancellation", async () => {
+  let executed = 0;
+  const write: ToolDefinition = {
+    name: "write",
+    description: "Write a file.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    risk: "write",
+    execute() {
+      executed += 1;
+      return { content: "written", isError: false };
+    },
+  };
+  const client = new ScriptedClient([
+    { content: "", toolCalls: [{ id: "call_1", name: "write", arguments: "{}" }] },
+  ]);
+  let releaseApproval: ((decision: ApprovalDecision) => void) | undefined;
+  const approve: ApprovalCallback = () =>
+    new Promise<ApprovalDecision>((resolve) => {
+      releaseApproval = resolve;
+    });
+  const controller = new AbortController();
+  const events: AgentEvent[] = [];
+  const pending = runTurn({
+    messages: [{ role: "user", content: "write" }],
+    model: "m",
+    client,
+    tools: [write],
+    approve,
+    signal: controller.signal,
+    emit: (event) => events.push(event),
+  });
+  while (releaseApproval === undefined) await new Promise((resolve) => setImmediate(resolve));
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.status, "aborted");
+
+  releaseApproval("allow_once");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(executed, 0);
+  assert.deepEqual(events.map((event) => event.type), [
+    "run_start",
+    "tool_call_start",
+    "permission_request",
+    "permission_decision",
+    "tool_result",
+    "run_finish",
+  ]);
+  const decisionEvent = events[3] as Extract<AgentEvent, { type: "permission_decision" }>;
+  assert.equal(decisionEvent.decision, "deny");
+  const resultEvent = events[4] as Extract<AgentEvent, { type: "tool_result" }>;
+  assert.deepEqual(resultEvent.result.details, { code: "aborted" });
 });

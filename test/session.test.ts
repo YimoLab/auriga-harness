@@ -9,6 +9,7 @@ import {
 } from "../src/session/store.ts";
 import type { SessionStore, StoredSession } from "../src/session/store.ts";
 import type {
+  AgentEvent,
   LlmCallOptions,
   LlmCapabilities,
   LlmClient,
@@ -404,4 +405,76 @@ test("AgentSession.messages returns snapshots that cannot mutate session state",
   snapshot[0].content = "mutated";
   assert.equal(session.messages.length, 2);
   assert.equal(session.messages[0]?.content, "hello");
+});
+
+/** Client that ignores the abort signal; responses resolve only when released. */
+class StubbornClient implements LlmClient {
+  readonly capabilities: LlmCapabilities = DEFAULT_CAPABILITIES;
+  readonly requests: ChatRequest[] = [];
+  private readonly resolvers: Array<(response: ChatResponse) => void> = [];
+
+  chat(request: ChatRequest): Promise<ChatResponse> {
+    this.requests.push(structuredClone(request));
+    return new Promise<ChatResponse>((resolve) => {
+      this.resolvers.push(resolve);
+    });
+  }
+
+  release(index: number, response: ChatResponse): void {
+    this.resolvers[index]?.(response);
+  }
+
+  async waitForRequests(count: number): Promise<void> {
+    while (this.requests.length < count) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+}
+
+test("AgentSession reserves the run id up front and drops late results from a cancelled run", async () => {
+  const client = new StubbornClient();
+  const events: AgentEvent[] = [];
+  const session = AgentSession.create({
+    client,
+    tools: [],
+    model: "m",
+    emit: (event) => events.push(event),
+    ...deterministicIds(),
+  });
+
+  const first = session.send("one");
+  await client.waitForRequests(1);
+  const firstRunId = session.activeRunId;
+  assert.equal(firstRunId, "id-2");
+  assert.equal(events[0]?.type, "run_start");
+  assert.equal(events[0]?.runId, firstRunId);
+
+  const second = session.send("two");
+  session.cancel();
+  const firstResult = await first;
+  assert.equal(firstResult.status, "aborted");
+  assert.equal(firstResult.runId, firstRunId);
+
+  await client.waitForRequests(2);
+  const secondRunId = session.activeRunId;
+  assert.notEqual(secondRunId, undefined);
+  assert.notEqual(secondRunId, firstRunId);
+  assert.equal(events[events.length - 1]?.runId, secondRunId);
+  const eventsBeforeLate = events.length;
+
+  // The cancelled run's model call settles late; its answer is ignored.
+  client.release(0, { content: "stale answer", toolCalls: [] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, eventsBeforeLate);
+  assert.deepEqual(session.messages.map((message) => message.role), ["user"]);
+
+  client.release(1, { content: "answer two", toolCalls: [] });
+  const secondResult = await second;
+  assert.equal(secondResult.status, "completed");
+  assert.equal(secondResult.finalText, "answer two");
+  assert.equal(secondResult.runId, secondRunId);
+  assert.deepEqual(session.messages.map((message) => message.role), ["user", "user", "assistant"]);
+  assert.equal(session.messages[2]?.content, "answer two");
+  const secondRunEvents = events.filter((event) => event.runId === secondRunId);
+  assert.deepEqual(secondRunEvents.map((event) => event.type), ["run_start", "text_delta", "run_finish"]);
 });

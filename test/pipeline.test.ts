@@ -357,3 +357,37 @@ test("pipeline helpers normalise results and decide approval from risk", () => {
   assert.equal(requiresApproval({ risk: "read", requiresApproval: true }), true);
   assert.equal(requiresApproval({ risk: "exec", requiresApproval: false }), false);
 });
+
+test("pipeline aborts a tool that ignores the abort signal and ignores its late result", async () => {
+  let release: ((result: ToolResult) => void) | undefined;
+  const stubborn: ToolDefinition = {
+    name: "stubborn",
+    description: "Never settles until released.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    risk: "read",
+    execute() {
+      return new Promise<ToolResult>((resolve) => {
+        release = resolve;
+      });
+    },
+  };
+  const controller = new AbortController();
+  const h = harness();
+  const pending = executeToolCall({
+    call: { id: "call-1", name: "stubborn", arguments: "{}" },
+    tool: stubborn,
+    workspaceRoot: "/ws",
+    signal: controller.signal,
+    emitter: h.emitter,
+    idGenerator: h.idGenerator,
+  });
+  assert.ok(release !== undefined);
+  controller.abort();
+  const outcome = await pending;
+  assert.equal(outcome.aborted, true);
+  assert.deepEqual(outcome.result.details, { code: "aborted" });
+
+  release({ content: "late", isError: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.events.filter((event) => event.type === "tool_result").length, 0);
+});

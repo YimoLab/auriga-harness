@@ -1,5 +1,5 @@
 /**
- * AgentSession (WBS 2.1).
+ * AgentSession (WBS 2.1 / 2.2).
  *
  * Stateful conversation layer composed on top of the stateless runTurn
  * kernel. The session owns message history, system prompt, the serial turn
@@ -8,6 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type {
+  AgentEvent,
   AgentRunResult,
   ApprovalCallback,
   Clock,
@@ -71,6 +72,12 @@ interface PendingTurn {
   readonly content: string;
   readonly resolve: (result: AgentRunResult) => void;
   readonly reject: (error: unknown) => void;
+}
+
+/** One scheduled run: the run id is reserved before runTurn starts. */
+interface ActiveRun {
+  readonly runId: string;
+  readonly controller: AbortController;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -176,7 +183,7 @@ export class AgentSession {
   private history: Message[];
   private usageValue?: Usage;
   private readonly pending: PendingTurn[] = [];
-  private active?: AbortController;
+  private active?: ActiveRun;
   private pumping = false;
 
   private constructor(options: InternalSessionOptions) {
@@ -266,6 +273,11 @@ export class AgentSession {
     return this.active !== undefined;
   }
 
+  /** Run id of the currently active run, reserved before the model is called. */
+  get activeRunId(): string | undefined {
+    return this.active?.runId;
+  }
+
   /** Number of user messages waiting behind the active run. */
   get pendingCount(): number {
     return this.pending.length;
@@ -287,7 +299,7 @@ export class AgentSession {
 
   /** Abort the active run, if any. Queued messages stay queued and run afterwards. */
   cancel(): void {
-    this.active?.abort();
+    this.active?.controller.abort();
   }
 
   private async pump(): Promise<void> {
@@ -305,20 +317,33 @@ export class AgentSession {
         for (const message of this.history) input.push(cloneMessage(message));
         input.push({ role: "user", content: next.content });
 
-        const controller = new AbortController();
-        this.active = controller;
+        const run: ActiveRun = {
+          runId: this.idGenerator(),
+          controller: new AbortController(),
+        };
+        this.active = run;
+        const emit =
+          this.sink === undefined
+            ? undefined
+            : (event: AgentEvent): void => {
+                // Drop events from a stale run: only the active run may emit,
+                // and only with the runId reserved for it.
+                if (this.active !== run || event.runId !== run.runId) return;
+                this.sink?.(event);
+              };
         let result: AgentRunResult;
         try {
           result = await runTurn({
             sessionId: this.sessionId,
+            runId: run.runId,
             messages: input,
             model: this.modelValue,
             client: this.client,
             tools: this.tools,
             ...(this.workspaceRoot === undefined ? {} : { workspaceRoot: this.workspaceRoot }),
             ...(this.approve === undefined ? {} : { approve: this.approve }),
-            ...(this.sink === undefined ? {} : { emit: this.sink }),
-            signal: controller.signal,
+            ...(emit === undefined ? {} : { emit }),
+            signal: run.controller.signal,
             ...(this.limits === undefined ? {} : { limits: this.limits }),
             clock: this.clock,
             idGenerator: this.idGenerator,

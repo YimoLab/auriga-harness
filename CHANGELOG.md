@@ -6,6 +6,8 @@
 
 ### Added
 
+- 运行生命周期与取消不复活（WBS 2.2）：`src/core/abort.ts` 提供 `awaitWithSignal(promise, signal)`，取消时立即以 `AbortError` 结束并忽略上游后续结算；`AgentTurnRequest` 新增可选 `runId`，`AgentSession` 在发起前预留 run id（`activeRunId` 可查）并只转发当前活动 run 且 `runId` 匹配的事件，被取消 run 的迟到事件与模型 / 工具结果不写入会话；模型调用、审批回调与工具执行三处均与取消信号竞速，忽略 `signal` 的客户端、审批回调或工具会被立即中止且其迟到返回值被丢弃；`runTurn` 校验 `runId` 为非空字符串。
+- 新增离线竞态测试 6 条：`run-turn.test.ts` 覆盖预留 `runId` 与校验、忽略信号的模型调用、取消后才批准的审批；`approval.test.ts` 覆盖忽略信号的审批回调；`pipeline.test.ts` 覆盖忽略信号的工具；`session.test.ts` 覆盖活动 run 预留 id 与取消后迟到响应被忽略；测试总数增至 118。
 - 会话层 `AgentSession`（WBS 2.1）：`src/session/session.ts` 持有消息历史、system prompt、串行回合队列、运行状态与累计 usage，提供 `create / resume / send / cancel`，历史经请求传入无状态 `runTurn`；并发 `send` 按提交顺序排队，`cancel` 中止当前活动 run 且队列中消息继续执行；`src/session/store.ts` 定义 `SessionStore` 接口（`load` / `save`、`StoredSession` 快照、`SESSION_SCHEMA_VERSION = 1`）与 `InMemorySessionStore`；`src/index.ts` 导出会话模块。
 - 新增离线测试 `test/session.test.ts`（12 条）：system prompt 与历史分离、输入校验、空消息拒绝、usage 跨轮累计、存储快照与 `resume` 回填、缺失 / 不兼容 / 损坏会话报错、并发发送串行化、取消后队列续跑、无活动 run 取消为 no-op、存储失败不污染历史、消息快照不可变；测试总数增至 112。
 

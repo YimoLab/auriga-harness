@@ -166,3 +166,30 @@ test("makeApprovalFailure builds a structured error ToolResult", () => {
   assert.equal(failure.content, 'Error: tool "write" was denied.');
   assert.deepEqual(failure.details, { code: "approval_denied" });
 });
+
+test("ApprovalBroker aborts a pending callback that ignores the signal and ignores its late decision", async () => {
+  const controller = new AbortController();
+  let release: ((decision: ApprovalDecision) => void) | undefined;
+  const h = setup(
+    () =>
+      new Promise<ApprovalDecision>((resolve) => {
+        release = resolve;
+      }),
+    controller.signal,
+  );
+  const pending = h.broker.requestApproval(h.input);
+  controller.abort();
+  const outcome = await pending;
+  assert.equal(outcome.allowed, false);
+  assert.equal(outcome.decision, "deny");
+  assert.equal(outcome.aborted, true);
+
+  release?.("allow_once");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(approvalEvents(h.events).map((event) => event.type), [
+    "permission_request",
+    "permission_decision",
+  ]);
+  const decisionEvent = h.events[3] as Extract<AgentEvent, { type: "permission_decision" }>;
+  assert.equal(decisionEvent.decision, "deny");
+});

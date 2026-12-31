@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.2.7（Q-1–Q-8 已定稿） |
+| 文档版本 | v1.2.8（Q-1–Q-8 已定稿） |
 | 编写日期 | 2026-12-30 |
 | 需求基线 | [PRD.md](./PRD.md) v1.2 |
 | 代码基线 | v0.1.0，提交 `1b300e9`（`origin/main`） |
 | 规划范围 | v0.2.0 内核边界 → v0.3.0 会话与可恢复 → v0.4.0 扩展与多代理，以及贯穿的工程质量工作 |
-| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、1.2.1–1.2.5、1.3、1.4.1–1.4.5、1.5.1–1.5.4、1.6.1、1.6.2、1.7.1–1.7.4、2.1、5.1 已完成；M1（v0.2.0）发布门禁通过，下一步从 2.2 运行生命周期与取消不复活开始 |
+| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、1.2.1–1.2.5、1.3、1.4.1–1.4.5、1.5.1–1.5.4、1.6.1、1.6.2、1.7.1–1.7.4、2.1、2.2、5.1 已完成；M1（v0.2.0）发布门禁通过，下一步从 2.3 会话级授权表开始 |
 
 ---
 
@@ -90,7 +90,7 @@
 | WBS | 工作包 | 交付物 / 完成标准 | 前置依赖 | 人日 |
 |---|---|---|---|---:|
 | 2.1 | `AgentSession` 会话层 | `session/session.ts`：`create / resume / send / cancel`；持有消息历史、system prompt、队列与运行状态；组合 `runTurn`，历史经请求传入；连续两轮 `send` 的第二轮请求含第一轮历史；存储实现可替换。**已于 2026-12-31 完成**：`src/session/session.ts`、`src/session/store.ts`（`SessionStore` + `InMemorySessionStore`）；`test/session.test.ts` 12 条用例；`npm test` 112/112 通过 | 1.7.4（G1） | 1.25 |
-| 2.2 | 运行生命周期与取消不复活 | 单会话同时只有一个活动 run；发送前建立 run 并绑定取消令牌；Stop 后旧 run 的延迟事件 / 回调被忽略，不写入会话、不再发射；`runId` 归属正确；竞态单测 | 2.1 | 0.75 |
+| 2.2 | 运行生命周期与取消不复活 | 单会话同时只有一个活动 run；发送前建立 run 并绑定取消令牌；Stop 后旧 run 的延迟事件 / 回调被忽略，不写入会话、不再发射；`runId` 归属正确；竞态单测。**已于 2026-12-31 完成**：`src/core/abort.ts`（`awaitWithSignal` 与原语竞速），`AgentTurnRequest.runId` 可选预留、`runTurn` 消费预留 id，模型调用 / 审批回调 / 工具执行三处均与 `signal` 竞速，取消后迟到的返回值被丢弃；`AgentSession` 在 `runTurn` 前预留 `runId`（`activeRunId` 可查），事件发射器只放行当前活动 run 且 `runId` 匹配的事件；`test/run-turn.test.ts`、`test/approval.test.ts`、`test/pipeline.test.ts`、`test/session.test.ts` 新增 6 条竞态 / 预留用例；`npm test` 118/118 通过 | 2.1 | 0.75 |
 | 2.3 | 会话级授权表 | `allow_session` 在当前会话生效；授权键为“工具 + 目标范围”；可查询 / 撤销；新会话不复用；同会话同范围不再询问；不同工具 / 不同路径重新询问；单测 | 2.1、1.4.3 | 0.50 |
 | 2.4 | JSONL SessionStore | `session/store.ts` 接口 + `jsonl-store.ts`：首行 header 含 `schemaVersion` 与会话 id；追加消息记录与关键事件记录（权限决策、压缩）；读取时校验版本与结构；尾部半行 / 损坏有明确处理；写入失败不污染内存态；写→读→消息一致及损坏用例测试 | 1.1.1、2.1 | 1.50 |
 | 2.5 | `--resume` 与 CLI 会话 | `auriga --resume <sessionId>` 与可选 `--session <id>`；新建 Session 实例加载 JSONL 后可续聊且第二轮请求含历史；未知 id 报错清楚；CLI 端到端测试 | 2.1、2.4 | 0.75 |
@@ -337,7 +337,8 @@ flowchart LR
 11. **已完成 1.6.2**：`src/config.ts` 扩展 `agent.maxToolCalls`、`tools.commandTimeoutMs`、`tools.commandOutputChars`、`approval.nonInteractive`（仅 `"deny"`）；`createRunCommandTool` 与 `allBuiltinTools(options)` 接入配置；`test/config.test.ts` 8 条用例；`package.json` 升至 `0.2.0`，示例配置、README、CHANGELOG 同步；`npm test` 78/78 通过。
 12. **已完成 1.7.1–1.7.4**：`test/scenarios.test.ts` 11 条场景用例、`test/fixtures/golden/` 六个事件夹具与 `test/golden.test.ts` 7 条用例、`test/cli-e2e.test.ts` 4 条端到端用例与 `test/helpers/cli-preload.mjs`；`package-lock.json` 版本同步 0.2.0；`npm test` 100/100 通过（旧 6 测试全部通过）；G1 门禁通过，tag `v0.2.0`。
 13. **已完成 2.1**：`src/session/session.ts` 与 `src/session/store.ts`；`AgentSession.create / resume / send / cancel`、串行回合队列、usage 累计、可替换 `SessionStore`（`load` / `save` 快照，`InMemorySessionStore` 参考实现），`src/index.ts` 导出；`test/session.test.ts` 12 条用例；`npm test` 112/112 通过。
-14. **下一步（M2）**：从 `2.2` 运行生命周期与取消不复活开始，按 WBS 2.2–2.8 推进 v0.3.0-a。
+14. **已完成 2.2**：`src/core/abort.ts` 新增 `awaitWithSignal`；`AgentTurnRequest` 增加可选 `runId`（`runTurn` 消费预留 id，不再重复生成）；模型调用、审批回调、工具执行均与取消信号竞速，忽略信号的实现会被立即中止，迟到的返回值 / 决定被丢弃；`AgentSession` 发送前预留 `runId`（`activeRunId` 可查）并只转发当前活动 run 且 `runId` 匹配的事件；四个测试文件新增 6 条竞态与预留用例；`npm test` 118/118 通过。
+15. **下一步（M2）**：从 `2.3` 会话级授权表开始，按 WBS 2.3–2.8 推进 v0.3.0-a。
 
 ---
 
@@ -345,6 +346,7 @@ flowchart LR
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.2.8 | 2026-12-31 | 记录 2.2 完成：runId 预留、`awaitWithSignal` 三处竞速、会话层迟到事件门控与 6 条竞态单测；测试增至 118 个 |
 | v1.2.7 | 2026-12-31 | 记录 2.1 完成：`AgentSession` 会话层、`SessionStore` 接口与内存实现；`test/session.test.ts` 12 条用例；测试增至 112 个 |
 | v1.2.6 | 2026-12-31 | 记录 1.7.1–1.7.4 完成：场景测试、事件 golden 夹具、CLI 端到端测试与 v0.2.0 发布门禁；测试增至 100 个；G1 通过 |
 | v1.2.5 | 2026-12-31 | 记录 1.6.1 / 1.6.2 完成：CLI 事件驱动与审批交互、配置扩展（`agent.maxToolCalls`、`tools.*`、`approval.nonInteractive`）、`createRunCommandTool` 工厂、版本号 0.2.0；测试增至 78 个 |
