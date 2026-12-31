@@ -24,7 +24,7 @@ Auriga 是一个轻量、可改造的 AI 智能体运行框架（agent harness�
 - **配置与 CLI**：单次任务式命令行入口，支持 `--config`、`--model`、`--help`、`--version`。
 - **配置项**：`provider.*`、`agent.*`（含 `maxToolCalls`）、`tools.commandTimeoutMs` / `tools.commandOutputChars`、`approval.nonInteractive`（仅允许 `deny`，不提供自动放行或 bypass 模式）。
 - **事件驱动 CLI**：只订阅 `AgentEvent` 渲染到 stderr；TTY 下写 / 执行工具弹审批卡（拒绝 / 本次允许），非 TTY 默认拒绝并提示；退出码区分成功 / 运行失败 / 用法错误 / 配置错误 / 取消（SIGINT 130）。
-- **离线测试**：78 个用例，用脚本化的假模型和本地 HTTP 桩覆盖主循环、事件协议、审批、工具流水线、内置工具、配置、CLI 交互、越界防护、超时截断与取消、错误恢复、步数上限和协议映射。
+- **离线测试**：100 个用例，用脚本化的假模型和本地 HTTP 桩覆盖主循环、事件协议、审批、工具流水线、内置工具、配置、CLI 交互、越界防护、超时截断与取消、错误恢复、步数上限和协议映射；其中含 11 个内核场景测试、6 个事件 golden 夹具与 4 个 CLI 端到端测试。
 
 尚未实现（见路线图）：流式输出、会话持久化、上下文压缩、子代理、插件系统、MCP。
 
@@ -130,7 +130,7 @@ auriga-harness/
 │  ├─ config.ts    配置加载、默认值与校验
 │  ├─ types.ts     消息、工具、LLM 客户端接口
 │  └─ index.ts     库入口，导出以上模块
-├─ test/           node:test 测试（11 个测试文件，78 条用例）
+├─ test/           node:test 测试（14 个测试文件，100 条用例，含 golden 夹具）
 ├─ auriga.config.example.json
 ├─ LICENSE         Apache-2.0
 └─ NOTICE
@@ -186,7 +186,7 @@ npm test            # 运行离线测试，不需要 API 密钥
 后续范围与优先级以 [PRD](docs/PRD.md) 和 [WBS](docs/WBS.md) 为准：
 
 - [x] v0.1 最小闭环：主循环、OpenAI 兼容客户端、`read_file` / `list_dir`、CLI、离线测试
-- [ ] v0.2 动手能力与稳定内核：无状态 `runTurn` 事件流、工具流水线与权限审批、`write_file` / `edit_file` / `run_command`（Windows 优先）、结构化结果与取消、`--approval-policy`、发布 v0.2.0
+- [x] v0.2 动手能力与稳定内核：无状态 `runTurn` 事件流、工具流水线与权限审批、`write_file` / `edit_file` / `run_command`（Windows 优先）、结构化结果与取消、golden 事件夹具与 CLI 端到端测试、发布 v0.2.0
 - [ ] v0.3 可观测与可恢复：流式输出、`--output-format stream-json`、JSONL 会话持久化、`--resume`、上下文压缩、插件安全边界、流式工具参数
 - [ ] v0.4 扩展性：插件注册表、MCP 客户端、子代理与任务计划、第二模型 Provider、TUI 时间盒 spike
 - [ ] v0.5 界面：由 v0.4 后的 spike 结论决定 TUI 或 Web UI 的范围

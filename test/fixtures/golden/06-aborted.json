@@ -1,0 +1,11 @@
+{
+  "name": "aborted",
+  "description": "A pre-aborted signal finishes immediately with status aborted and no model call.",
+  "model": "golden-model",
+  "abortBeforeStart": true,
+  "script": [],
+  "expected": [
+    { "runId": "golden-run", "seq": 1, "ts": 1001, "type": "run_start", "model": "golden-model" },
+    { "runId": "golden-run", "seq": 2, "ts": 1002, "type": "run_finish", "status": "aborted" }
+  ]
+}

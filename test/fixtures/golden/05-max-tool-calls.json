@@ -1,0 +1,57 @@
+{
+  "name": "max-tool-calls",
+  "description": "The second tool call exceeds maxToolCalls and is closed with a tool_call_limit error.",
+  "model": "golden-model",
+  "limits": { "maxToolCalls": 1 },
+  "script": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "call_1", "name": "echo", "arguments": "{\"text\":\"a\"}" },
+        { "id": "call_2", "name": "echo", "arguments": "{\"text\":\"b\"}" }
+      ]
+    }
+  ],
+  "expected": [
+    { "runId": "golden-run", "seq": 1, "ts": 1001, "type": "run_start", "model": "golden-model" },
+    {
+      "runId": "golden-run",
+      "seq": 2,
+      "ts": 1002,
+      "type": "tool_call_start",
+      "toolCallId": "call_1",
+      "name": "echo",
+      "arguments": "{\"text\":\"a\"}"
+    },
+    {
+      "runId": "golden-run",
+      "seq": 3,
+      "ts": 1003,
+      "type": "tool_result",
+      "toolCallId": "call_1",
+      "result": { "content": "echo:a", "isError": false }
+    },
+    {
+      "runId": "golden-run",
+      "seq": 4,
+      "ts": 1004,
+      "type": "tool_call_start",
+      "toolCallId": "call_2",
+      "name": "echo",
+      "arguments": "{\"text\":\"b\"}"
+    },
+    {
+      "runId": "golden-run",
+      "seq": 5,
+      "ts": 1005,
+      "type": "tool_result",
+      "toolCallId": "call_2",
+      "result": {
+        "content": "Error: tool \"echo\" was not executed because the tool-call limit was reached.",
+        "isError": true,
+        "details": { "code": "tool_call_limit" }
+      }
+    },
+    { "runId": "golden-run", "seq": 6, "ts": 1006, "type": "run_finish", "status": "max_tool_calls" }
+  ]
+}

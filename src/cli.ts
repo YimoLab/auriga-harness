@@ -237,6 +237,7 @@ async function runOnce(args: ParsedArgs): Promise<number> {
   const onSigint = (): void => {
     if (!controller.signal.aborted) {
       process.stderr.write("\n^C 正在取消当前运行…\n");
+      process.stdin.pause();
       controller.abort();
     }
   };

@@ -1,0 +1,36 @@
+{
+  "name": "tool-loop",
+  "description": "A read-only echo tool runs and its result is fed back to the model.",
+  "model": "golden-model",
+  "script": [
+    {
+      "content": "",
+      "toolCalls": [
+        { "id": "call_e1", "name": "echo", "arguments": "{\"text\":\"hi\"}" }
+      ]
+    },
+    { "content": "Echoed hi.", "toolCalls": [] }
+  ],
+  "expected": [
+    { "runId": "golden-run", "seq": 1, "ts": 1001, "type": "run_start", "model": "golden-model" },
+    {
+      "runId": "golden-run",
+      "seq": 2,
+      "ts": 1002,
+      "type": "tool_call_start",
+      "toolCallId": "call_e1",
+      "name": "echo",
+      "arguments": "{\"text\":\"hi\"}"
+    },
+    {
+      "runId": "golden-run",
+      "seq": 3,
+      "ts": 1003,
+      "type": "tool_result",
+      "toolCallId": "call_e1",
+      "result": { "content": "echo:hi", "isError": false }
+    },
+    { "runId": "golden-run", "seq": 4, "ts": 1004, "type": "text_delta", "text": "Echoed hi." },
+    { "runId": "golden-run", "seq": 5, "ts": 1005, "type": "run_finish", "status": "completed" }
+  ]
+}

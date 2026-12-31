@@ -25,6 +25,10 @@
 - CLI 事件驱动与审批交互：`src/cli.ts` 只订阅 `AgentEvent` 渲染工具进度、审批卡与工具结果到 stderr；TTY 下以 `允许本次执行？[y/N]` 询问（仅 `y` / `yes` 放行 `allow_once`），非 TTY 默认拒绝并打印提示；保留 `-c/--config`、`-m/--model`、`-h/--help`、`-v/--version`；退出码 0 / 1 / 2 / 3 / 130 区分成功、运行失败、用法错误、配置错误与取消（SIGINT）。
 - 配置扩展：`agent.maxToolCalls`、`tools.commandTimeoutMs`、`tools.commandOutputChars`、`approval.nonInteractive`（仅允许 `"deny"`，拒绝自动放行或 bypass）；`createRunCommandTool({ defaultTimeoutMs, maxOutputChars })` 让装配层传入命令默认值，`runCommandTool` 与 `allBuiltinTools()` 保持原常量兼容。
 - 新增离线测试：`cli.test.ts`（8 条）与 `config.test.ts`（8 条），覆盖参数解析、渲染、TTY / 非 TTY 审批、配置默认值与校验、示例配置与命令工厂；测试总数增至 78。
+- 内核场景测试 `test/scenarios.test.ts`（11 条）：成功完成、多步工具循环、未知工具、坏参数、审批拒绝 / 允许、取消、模型触限、工具触限、工具异常与多工具串行。
+- 事件 golden 夹具 `test/fixtures/golden/`（completed、tool-loop、approval-allowed、approval-denied、max-tool-calls、aborted）与 `test/golden.test.ts`（7 条）：固定 clock / idGenerator 断言完整事件序列、seq 单调、唯一 run_finish、终止后无事件及 toolCallId / requestId 配对。
+- CLI 端到端测试 `test/cli-e2e.test.ts`（4 条）：本地 mock OpenAI 兼容服务覆盖成功任务、非 TTY 审批拒绝、TTY 审批允许与 SIGINT 取消（退出码 130）；`test/helpers/cli-preload.mjs` 为测试子进程提供可控的 TTY / SIGINT 行为。
+- 测试总数增至 100。
 
 ### Changed
 
@@ -33,6 +37,7 @@
 - `AgentTurnRequest` 增加可选 `workspaceRoot`；v0.2 暂不强制 `deadlineMs`，限时执行后置 v0.3。
 - `runAgent` 改为 `runTurn` 的薄兼容包装；`ToolDefinition` 迁至 `src/core/contracts.ts`，`src/types.ts` 仅保留消息与协议类型；内置工具改为返回 `ToolResult` 并标注 `risk`。
 - 版本号升至 `0.2.0`；`auriga.config.example.json` 与 README 配置参考同步新增字段。
+- CLI 收到 SIGINT 时暂停 stdin，避免管道句柄阻止进程退出。
 
 ## [0.1.0] - 2026-12-30
 

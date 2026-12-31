@@ -1,0 +1,13 @@
+{
+  "name": "completed",
+  "description": "A single model answer completes the turn without any tool call.",
+  "model": "golden-model",
+  "script": [
+    { "content": "All done.", "toolCalls": [] }
+  ],
+  "expected": [
+    { "runId": "golden-run", "seq": 1, "ts": 1001, "type": "run_start", "model": "golden-model" },
+    { "runId": "golden-run", "seq": 2, "ts": 1002, "type": "text_delta", "text": "All done." },
+    { "runId": "golden-run", "seq": 3, "ts": 1003, "type": "run_finish", "status": "completed" }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "name": "approval-denied",
+  "description": "write_file is denied by the approver and the model recovers with an error result.",
+  "model": "golden-model",
+  "approval": "deny",
+  "script": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_w1",
+          "name": "write_file",
+          "arguments": "{\"path\":\"notes/a.txt\",\"content\":\"nope\"}"
+        }
+      ]
+    },
+    { "content": "Understood.", "toolCalls": [] }
+  ],
+  "expected": [
+    { "runId": "golden-run", "seq": 1, "ts": 1001, "type": "run_start", "model": "golden-model" },
+    {
+      "runId": "golden-run",
+      "seq": 2,
+      "ts": 1002,
+      "type": "tool_call_start",
+      "toolCallId": "call_w1",
+      "name": "write_file",
+      "arguments": "{\"path\":\"notes/a.txt\",\"content\":\"nope\"}"
+    },
+    {
+      "runId": "golden-run",
+      "seq": 3,
+      "ts": 1003,
+      "type": "permission_request",
+      "requestId": "golden-req-1",
+      "toolCallId": "call_w1",
+      "tool": "write_file",
+      "summary": "write_file {\"path\":\"notes/a.txt\",\"content\":\"nope\"}",
+      "risk": "write"
+    },
+    {
+      "runId": "golden-run",
+      "seq": 4,
+      "ts": 1004,
+      "type": "permission_decision",
+      "requestId": "golden-req-1",
+      "decision": "deny"
+    },
+    {
+      "runId": "golden-run",
+      "seq": 5,
+      "ts": 1005,
+      "type": "tool_result",
+      "toolCallId": "call_w1",
+      "result": {
+        "content": "Error: tool \"write_file\" was denied by the approver.",
+        "isError": true,
+        "details": { "code": "approval_denied" }
+      }
+    },
+    { "runId": "golden-run", "seq": 6, "ts": 1006, "type": "text_delta", "text": "Understood." },
+    { "runId": "golden-run", "seq": 7, "ts": 1007, "type": "run_finish", "status": "completed" }
+  ]
+}
