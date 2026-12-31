@@ -15,6 +15,8 @@
 - `src/core/errors.ts`：`ProviderError` 错误归一（`aborted` / `timeout` / `network` / `http` / `parse` 与 `retryable` 标记）。
 - `OpenAiCompatClient` 实现 v0.2 `LlmClient` 契约：`capabilities`、取消信号组合、usage 解析；HTTP 错误保留 `HTTP <status>` 文案并携带 `code` / `status`。
 - 新增 Provider 能力、错误分类、超时/取消与兼容包装测试，共 5 条。
+- 工具流水线拆分：`validation.ts`（参数解析与 Schema 校验）、`approval/{types,broker}.ts`（审批事件与 fail-closed）、`pipeline.ts`（校验 → 审批 → 执行 → 结构化结果）、`tool-catalog.ts`（回合工具快照与未知工具错误）；`runTurn` 改为经 `ToolCatalog` 解析工具，多工具调用按模型返回顺序串行处理。
+- 新增离线测试：`validation.test.ts`、`approval.test.ts`、`pipeline.test.ts`、`tool-catalog.test.ts`，测试总数增至 50。
 
 ### Changed
 

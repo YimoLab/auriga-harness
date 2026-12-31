@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.2（Q-1–Q-8 已定稿） |
+| 文档版本 | v1.2.3（Q-1–Q-8 已定稿） |
 | 编写日期 | 2026-12-30 |
 | 需求基线 | [PRD.md](./PRD.md) v1.2 |
 | 代码基线 | v0.1.0，提交 `1b300e9`（`origin/main`） |
 | 规划范围 | v0.2.0 内核边界 → v0.3.0 会话与可恢复 → v0.4.0 扩展与多代理，以及贯穿的工程质量工作 |
-| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、1.2.1–1.2.5、1.3、1.4.1、5.1 已完成；下一步从 1.4.2–1.4.5 工具流水线开始 |
+| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、1.2.1–1.2.5、1.3、1.4.1–1.4.5、5.1 已完成；下一步从 1.5.x 写/改/执行工具开始 |
 
 ---
 
@@ -69,10 +69,10 @@
 | 1.2.5 | `runAgent` 兼容包装 | 旧入口改为基于 `runTurn` 的薄包装；旧 6 测试全部通过；README 标注其为便捷包装而非内核。**已于 2026-12-31 完成**：`src/loop.ts` 只组装消息、适配旧 `LlmClient` / `ToolRegistry`、映射旧事件并把触限转为 `MaxStepsExceededError` | 1.2.2–1.2.4 | 0.25 |
 | 1.3 | Provider 能力描述与错误归一 | `LlmClient` 能力声明（supportsTools / streaming / usage）；错误归一为超时 / 网络 / HTTP / 解析类别；旧 OpenAI 兼容客户端迁移到新契约；核心与 CLI 中无 provider 名特判；单测。**已于 2026-12-31 完成**：`OpenAiCompatClient implements` 新契约并声明 `capabilities`；`src/core/errors.ts` 提供 `ProviderError`（kind / code / retryable），429、5xx、超时、网络可重试；支持取消组合信号与 usage 解析 | 1.1.1 | 0.50 |
 | 1.4.1 | 工具契约升级 | `ToolDefinition` 增加类别（read / write / exec）与副作用元数据；`execute(args, ctx)` 的 ctx 含 `workspaceRoot`、`signal`、进度回调；返回 `ToolResult`；内置只读工具迁移，旧接口经适配器保留。**已于 2026-12-31 完成**：`read_file` / `list_dir` 使用 `risk: "read"` 并返回 `ToolResult`；`ToolRegistry.definitions()` 提供 turn 快照，`execute()` 保留字符串门面 | 1.1.1 | 0.50 |
-| 1.4.2 | Schema 校验模块 | `validation.ts`：JSON 可解析、对象、必填、字段类型、`additionalProperties: false`；未知工具与非法参数返回结构化错误且不进入审批 / 执行；单测覆盖缺必填、类型错、多余字段、坏 JSON、未知工具 | 1.4.1 | 0.50 |
-| 1.4.3 | 审批类型、回调与 fail-closed | `approval/types.ts` + `broker.ts`：`deny` / `allow_once` / `allow_session` 请求与决策；无审批回调时需审批工具直接拒绝并给出明确错误；不提供任何静默默认放行；单测 | 1.1.1 | 0.50 |
-| 1.4.4 | 工具执行流水线 | `pipeline.ts`：校验 → 策略 / 审批 → 执行（带 signal / 进度）→ 结构化结果 → 事件；每阶段可单测；拒审批时执行函数不被调用；执行异常捕获为 `isError` | 1.4.1–1.4.3 | 0.75 |
-| 1.4.5 | 工具目录快照与 `toolCallId` 关联 | turn 开始时固定工具目录快照；每次工具调用唯一 `toolCallId`；`tool_call_start` 与 `tool_result` 成对；同一助手回复的多个 tool calls 按文档化策略处理并逐个给出结果 / 错误；单测 | 1.4.4 | 0.50 |
+| 1.4.2 | Schema 校验模块 | `validation.ts`：JSON 可解析、对象、必填、字段类型、`additionalProperties: false`；未知工具与非法参数返回结构化错误且不进入审批 / 执行；单测覆盖缺必填、类型错、多余字段、坏 JSON、未知工具。**已于 2026-12-31 完成**：`src/core/validation.ts` + `test/validation.test.ts` | 1.4.1 | 0.50 |
+| 1.4.3 | 审批类型、回调与 fail-closed | `approval/types.ts` + `broker.ts`：`deny` / `allow_once` / `allow_session` 请求与决策；无审批回调时需审批工具直接拒绝并给出明确错误；不提供任何静默默认放行；单测。**已于 2026-12-31 完成**：`src/core/approval/types.ts`、`src/core/approval/broker.ts` + `test/approval.test.ts` | 1.1.1 | 0.50 |
+| 1.4.4 | 工具执行流水线 | `pipeline.ts`：校验 → 策略 / 审批 → 执行（带 signal / 进度）→ 结构化结果 → 事件；每阶段可单测；拒审批时执行函数不被调用；执行异常捕获为 `isError`。**已于 2026-12-31 完成**：`src/core/pipeline.ts` + `test/pipeline.test.ts` | 1.4.1–1.4.3 | 0.75 |
+| 1.4.5 | 工具目录快照与 `toolCallId` 关联 | turn 开始时固定工具目录快照；每次工具调用唯一 `toolCallId`；`tool_call_start` 与 `tool_result` 成对；同一助手回复的多个 tool calls 按文档化策略处理并逐个给出结果 / 错误；单测。**已于 2026-12-31 完成**：`src/core/tool-catalog.ts` + `test/tool-catalog.test.ts`；`runTurn` 改为经 `ToolCatalog` 快照解析工具，多调用按模型顺序串行处理 | 1.4.4 | 0.50 |
 | 1.5.1 | `write_file` 工具 | 工作区内创建 / 覆盖（`realpath` 边界，防符号链接越界）；大小上限；返回字节数或结构化错误；测试正常、越界、符号链接、超限、拒审批不落盘 | 1.4.4 | 0.50 |
 | 1.5.2 | `edit_file` 工具 | 工作区内字符串替换；**默认唯一匹配，0 次 / 多次均返回明确错误；提供显式 `replace_all: true` 选项（默认 `false`）替换全部匹配**（Q-3 已定稿）；测试唯一匹配成功、0 匹配失败、多匹配未置位失败、多匹配置位全部替换、越界、拒审批不改文件 | 1.4.4 | 0.50 |
 | 1.5.3 | `run_command` 工具 | **给模型调用的执行工具**（非 `auriga` CLI 入口）：模型在 agent 循环中调用，在 workspace cwd 运行 `npm test` 等命令；**默认不经 shell（`spawn(program, args)`），需要管道 / 重定向时参数显式开启；超时默认 60 秒、可配置**（Q-1 已定稿）；输出截断、退出码、stdout / stderr 结构化返回；取消时终止子进程（Windows 下进程树）；测试正常退出、非零退出、超时（默认 60s）、截断、取消、拒审批不启动进程、元字符不被解释 | 1.4.4 | 1.00 |
@@ -331,7 +331,8 @@ flowchart LR
 5. **已完成 5.1**：`.github/workflows/ci.yml` 在 Ubuntu + Windows 上以 Node 22.18.0 与当前 LTS 运行 typecheck / build / test。
 6. **已完成 1.2.1–1.2.4**：`src/core/events.ts`、`src/core/turn.ts`、`test/events.test.ts`、`test/run-turn.test.ts`；`npm test` 19/19 通过（旧 6 + 新 13）。
 7. **已完成 1.2.5 / 1.3 / 1.4.1**：`runAgent` 改为 `runTurn` 薄包装；`OpenAiCompatClient` 迁移新契约并新增 `ProviderError`；内置工具迁移到新 `ToolDefinition`；`npm test` 24/24 通过。
-8. **下一步（M1 实现）**：推进 `1.4.2 Schema 校验`、`1.4.3 审批模块`、`1.4.4 工具流水线`、`1.4.5 工具目录快照`，随后实现 `1.5.x` 写/改/执行工具。
+8. **已完成 1.4.2–1.4.5**：`src/core/validation.ts`、`src/core/approval/{types,broker}.ts`、`src/core/pipeline.ts`、`src/core/tool-catalog.ts` 与四个对应测试文件；`runTurn` 改为经 `ToolCatalog` 快照解析工具并按模型顺序串行处理多调用；`npm test` 50/50 通过。
+9. **下一步（M1 实现）**：推进 `1.5.1 write_file`、`1.5.2 edit_file`、`1.5.3 run_command`、`1.5.4 ADR-0002`，随后进入 `1.6.x` CLI 事件驱动与审批交互。
 
 ---
 
@@ -339,6 +340,7 @@ flowchart LR
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.2.3 | 2026-12-31 | 记录 1.4.2–1.4.5 完成：Schema 校验、审批 broker（fail-closed）、工具执行流水线、工具目录快照与多调用串行处理；测试增至 50 个 |
 | v1.2.2 | 2026-12-31 | 记录 1.2.5 / 1.3 / 1.4.1 完成：`runAgent` 薄包装、Provider 能力与错误归一、内置工具迁移新契约；测试增至 24 个 |
 | v1.2.1 | 2026-12-31 | 记录 1.2.1–1.2.4 完成：事件发射器、`runTurn` 主循环、结构化状态/预算与取消语义；测试增至 19 个；`workspaceRoot` 作为请求可选字段补充进契约 |
 | v1.2 | 2026-12-31 | M0 评审落定：Q-4–Q-8 采用推荐默认值并定稿；记录 0.1–0.3、1.1.1、1.1.2、5.1 已完成的实际产出；需求基线同步到 PRD v1.2；估算不变 |
