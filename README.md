@@ -102,7 +102,7 @@ auriga --help
 你 ──任务──▶ CLI (src/cli.ts)
                 │  读配置、解析 API 密钥
                 ▼
-            runAgent (src/loop.ts)
+            runAgent (src/loop.ts)  ← v0.1 便捷包装，内部调用 runTurn
                 │  1. 系统提示 + 用户消息 + 工具清单 ──▶ LlmClient.chat()
                 │  2. 没有工具调用 ──▶ 返回最终回答
                 │  3. 有工具调用 ──▶ ToolRegistry.execute() ──▶ 结果写回 tool 消息
@@ -125,22 +125,25 @@ auriga-harness/
 └─ NOTICE
 ```
 
+> `runAgent` 只是便捷包装而非内核：新代码请直接调用 `runTurn`（`src/core/turn.ts`），并通过 `AgentEvent` 事件流消费回合过程。
+
 核心抽象只有三个，都是接口，替换很容易：
 
-- `LlmClient`（`src/types.ts`）：`chat(request) => { content, toolCalls }`。想接 Anthropic、Gemini 或本地模型，写一个新的实现即可。
-- `ToolDefinition` / `ToolRegistry`（`src/tools.ts`）：一个工具 = 名称 + 描述 + JSON Schema 参数 + 执行函数。注册进 `ToolRegistry`，模型就能看见并调用它。
-- `AgentEvent`（`src/loop.ts`）：循环向外发出 `assistant`、`tool_result`、`final` 事件；CLI 用它打印进度，将来接 Web UI 或日志也只依赖这层事件。
+- `LlmClient`（`src/core/contracts.ts`）：带 `capabilities` 的 `chat(request, { signal })`。`OpenAiCompatClient` 已实现该契约并把失败归一为 `ProviderError`（`src/core/errors.ts`）。
+- `ToolDefinition`（`src/core/contracts.ts`）：名称、描述、JSON Schema、`risk`（read / write / exec）与返回 `ToolResult` 的 `execute(args, ctx)`；`ToolRegistry`（`src/tools.ts`）仍负责注册与提供 turn 快照。
+- `AgentEvent`（`src/core/contracts.ts`）：`run_start` / `text_delta` / `tool_call_start` / `tool_result` / `permission_request` / `permission_decision` / `retry` / `run_finish` 的统一事件协议。
 
 ## 添加你自己的工具
 
 在 `src/tools.ts` 里照着写一个对象，再注册进 `builtinTools()`：
 
 ```ts
-import type { ToolDefinition } from "./types.ts";
+import type { ToolDefinition } from "./core/contracts.ts";
 
 export const wordCountTool: ToolDefinition = {
   name: "word_count",
   description: "Count the whitespace-separated words in a UTF-8 file inside the workspace.",
+  risk: "read",
   parameters: {
     type: "object",
     properties: { path: { type: "string", description: "File path relative to the workspace root." } },
@@ -152,7 +155,7 @@ export const wordCountTool: ToolDefinition = {
     const path = await import("node:path");
     const target = path.resolve(ctx.workspaceRoot, String(args.path));
     const text = await readFile(target, "utf8");
-    return `${text.split(/\s+/).filter(Boolean).length} words`;
+    return { content: `${text.split(/\s+/).filter(Boolean).length} words`, isError: false };
   },
 };
 ```

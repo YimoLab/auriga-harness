@@ -14,7 +14,7 @@ import type {
   ToolResult,
   Usage,
 } from "./contracts.ts";
-import type { ChatRequest, ChatResponse, JsonSchema, ToolCall, ToolSpec } from "../types.ts";
+import type { ChatRequest, JsonSchema, ToolCall, ToolSpec } from "../types.ts";
 import { RunEventEmitter } from "./events.ts";
 
 export const DEFAULT_MAX_MODEL_CALLS = 12;
@@ -456,7 +456,7 @@ export async function runTurn(request: AgentTurnRequest): Promise<AgentRunResult
       state.messages.push({ role: "assistant", content, toolCalls: calls });
       state.lastAssistantText = content;
       if (client.capabilities?.reportsUsage) {
-        usage = addUsage(usage, (response as ChatResponse & { usage?: unknown }).usage);
+        usage = addUsage(usage, response.usage);
       }
       if (content !== "") emitter.emit("text_delta", { text: content });
       if (calls.length === 0) return finish("completed");

@@ -1,6 +1,9 @@
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import type { JsonSchema, ToolContext, ToolDefinition, ToolSpec } from "./types.ts";
+import type { JsonSchema, ToolSpec } from "./types.ts";
+import type { ToolDefinition, ToolExecutionContext, ToolResult } from "./core/contracts.ts";
+
+export type { ToolDefinition, ToolExecutionContext, ToolResult, ToolRisk } from "./core/contracts.ts";
 
 const MAX_READ_BYTES = 512 * 1024;
 const MAX_READ_LINES = 500;
@@ -15,7 +18,7 @@ function isInside(parent: string, child: string): boolean {
   return rel === "" || (!rel.startsWith(".." + path.sep) && rel !== ".." && !path.isAbsolute(rel));
 }
 
-async function resolveExisting(ctx: ToolContext, inputPath: string): Promise<string> {
+async function resolveExisting(ctx: Pick<ToolExecutionContext, "workspaceRoot">, inputPath: string): Promise<string> {
   if (inputPath.trim() === "") throw new Error("path must not be empty");
   const root = await realpath(path.resolve(ctx.workspaceRoot));
   const target = await realpath(path.resolve(root, inputPath));
@@ -43,6 +46,7 @@ export const readFileTool: ToolDefinition = {
   description:
     "Read a UTF-8 text file inside the workspace and return it with 1-based line numbers. " +
     "Use start_line/end_line to page through large files (at most 500 lines per call).",
+  risk: "read",
   parameters: {
     type: "object",
     properties: {
@@ -53,7 +57,7 @@ export const readFileTool: ToolDefinition = {
     required: ["path"],
     additionalProperties: false,
   },
-  async execute(args, ctx) {
+  async execute(args, ctx): Promise<ToolResult> {
     const relativePath = requireString(args, "path");
     const startLine = optionalPositiveInt(args, "start_line", 1);
     const requestedEnd = optionalPositiveInt(args, "end_line", startLine + 199);
@@ -68,27 +72,27 @@ export const readFileTool: ToolDefinition = {
     }
 
     const text = await readFile(file, "utf8");
-    if (text === "") return "[empty file]";
+    if (text === "") return { content: "[empty file]", isError: false };
     const lines = text.split(/\r?\n/);
     // A trailing newline terminates the last line; it does not start an extra empty line.
     if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
     const total = lines.length;
-    if (startLine > total) return `[no content: file has ${total} line(s)]`;
+    if (startLine > total) return { content: `[no content: file has ${total} line(s)]`, isError: false };
 
     const lastLine = Math.min(endLine, total);
     const slice = lines.slice(startLine - 1, lastLine);
     const body = slice.map((line, index) => `${startLine + index}\t${line}`).join("\n");
-    const truncated = lastLine < total || endLine < requestedEnd;
     const notes: string[] = [];
     if (lastLine < total) notes.push(`showing lines ${startLine}-${lastLine} of ${total}`);
     if (endLine < requestedEnd) notes.push(`window capped at ${MAX_READ_LINES} lines; request the next start_line`);
-    return notes.length > 0 ? `${body}\n[truncated: ${notes.join("; ")}]` : body;
+    return { content: notes.length > 0 ? `${body}\n[truncated: ${notes.join("; ")}]` : body, isError: false };
   },
 };
 
 export const listDirTool: ToolDefinition = {
   name: "list_dir",
   description: "List files and subdirectories of a directory inside the workspace (at most 200 entries).",
+  risk: "read",
   parameters: {
     type: "object",
     properties: {
@@ -96,7 +100,7 @@ export const listDirTool: ToolDefinition = {
     },
     additionalProperties: false,
   },
-  async execute(args, ctx) {
+  async execute(args, ctx): Promise<ToolResult> {
     const relativePath = args.path === undefined ? "." : requireString(args, "path");
     const dir = await resolveExisting(ctx, relativePath);
     const info = await stat(dir);
@@ -104,12 +108,19 @@ export const listDirTool: ToolDefinition = {
 
     const entries = await readdir(dir, { withFileTypes: true });
     entries.sort((a, b) => a.name.localeCompare(b.name));
-    if (entries.length === 0) return "(empty directory)";
+    if (entries.length === 0) return { content: "(empty directory)", isError: false };
     const shown = entries.slice(0, MAX_DIR_ENTRIES).map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name));
     const suffix = entries.length > shown.length ? `\n[truncated: showing ${shown.length} of ${entries.length} entries]` : "";
-    return shown.join("\n") + suffix;
+    return { content: shown.join("\n") + suffix, isError: false };
   },
 };
+
+/** Legacy ToolContext shape accepted by ToolRegistry.execute(). */
+export interface LegacyToolContext {
+  workspaceRoot: string;
+  signal?: AbortSignal;
+  onProgress?: (message: string) => void;
+}
 
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolDefinition>();
@@ -131,6 +142,11 @@ export class ToolRegistry {
     return [...this.tools.keys()];
   }
 
+  /** Fixed snapshot of the registered tools for one turn. */
+  definitions(): ToolDefinition[] {
+    return [...this.tools.values()];
+  }
+
   specs(): ToolSpec[] {
     return [...this.tools.values()].map((tool) => ({
       type: "function" as const,
@@ -142,7 +158,12 @@ export class ToolRegistry {
     }));
   }
 
-  async execute(name: string, argumentsJson: string, ctx: ToolContext): Promise<string> {
+  /**
+   * v0.1 string-returning facade used by runAgent compatibility tests and
+   * existing embedders. New code should call ToolDefinition.execute() or go
+   * through runTurn().
+   */
+  async execute(name: string, argumentsJson: string, ctx: LegacyToolContext): Promise<string> {
     const tool = this.tools.get(name);
     if (!tool) {
       return `Error: unknown tool "${name}". Available tools: ${this.names().join(", ") || "(none)"}`;
@@ -156,8 +177,14 @@ export class ToolRegistry {
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       return `Error: arguments for "${name}" must be a JSON object`;
     }
+    const executionContext: ToolExecutionContext = {
+      workspaceRoot: ctx.workspaceRoot,
+      signal: ctx.signal ?? new AbortController().signal,
+      ...(ctx.onProgress === undefined ? {} : { onProgress: ctx.onProgress }),
+    };
     try {
-      return await tool.execute(parsed as Record<string, unknown>, ctx);
+      const result = await tool.execute(parsed as Record<string, unknown>, executionContext);
+      return result.content;
     } catch (error) {
       return `Error: ${errorMessage(error)}`;
     }

@@ -35,17 +35,6 @@ export interface JsonSchema {
   additionalProperties?: boolean;
 }
 
-export interface ToolContext {
-  workspaceRoot: string;
-}
-
-export interface ToolDefinition {
-  name: string;
-  description: string;
-  parameters: JsonSchema;
-  execute(args: Record<string, unknown>, ctx: ToolContext): Promise<string> | string;
-}
-
 export interface ToolSpec {
   type: "function";
   function: {
@@ -64,8 +53,14 @@ export interface ChatRequest {
 export interface ChatResponse {
   content: string;
   toolCalls: ToolCall[];
+  /** Token usage reported by the provider; present only when the provider returns it. */
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+  };
 }
 
+/** v0.1 client shape kept for runAgent compatibility; new code uses the kernel LlmClient. */
 export interface LlmClient {
   chat(request: ChatRequest): Promise<ChatResponse>;
 }

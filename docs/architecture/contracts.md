@@ -202,7 +202,7 @@ interface LlmClient {
 | `supportsStreaming` | 描述能力，不代表内核已实现流式；v0.2 内核只消费非流式 `chat()`，流式读取在 v0.3 落地 |
 | `reportsUsage` | 为 `true` 且响应带 `usage` 时，把用量汇总进 `AgentRunResult.usage`；否则省略 |
 
-`ChatRequest` / `ChatResponse` / `Message` / `JsonSchema` / `ToolCall` 仍由 `src/types.ts` 定义并由 `src/core/contracts.ts` 重导出；v0.2 不移动它们。`src/types.ts` 中的旧 `LlmClient` 仅服务 v0.1 兼容层，WBS 1.3 将 `OpenAiCompatClient` 迁移到本契约。
+`ChatRequest` / `ChatResponse` / `Message` / `JsonSchema` / `ToolCall` 仍由 `src/types.ts` 定义并由 `src/core/contracts.ts` 重导出；v0.2 不移动它们。`src/types.ts` 中的旧 `LlmClient` 仅服务 v0.1 兼容层；`OpenAiCompatClient` 已迁移到本契约（WBS 1.3）。适配器把传输、HTTP 与解析失败归一为 `ProviderError`（`kind` / `code` / `retryable` / 可选 `status`），429、5xx、超时与网络失败标记为可重试。
 
 ## 7. 消息与兼容层
 

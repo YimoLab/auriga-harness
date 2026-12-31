@@ -1,3 +1,5 @@
+import { runTurn } from "./core/turn.ts";
+import type { AgentEvent as KernelEvent, LlmCapabilities, LlmClient as KernelLlmClient } from "./core/contracts.ts";
 import type { LlmClient, Message, ToolCall } from "./types.ts";
 import type { ToolRegistry } from "./tools.ts";
 
@@ -18,6 +20,27 @@ export type AgentEvent =
 
 export class MaxStepsExceededError extends Error {}
 
+const LEGACY_CAPABILITIES: LlmCapabilities = {
+  supportsTools: true,
+  supportsStreaming: false,
+  reportsUsage: false,
+};
+
+function isKernelClient(client: LlmClient): client is LlmClient & KernelLlmClient {
+  const capabilities = (client as Partial<KernelLlmClient>).capabilities;
+  return typeof capabilities === "object" && capabilities !== null;
+}
+
+function capabilitiesOf(client: LlmClient): LlmCapabilities {
+  return isKernelClient(client) ? client.capabilities : LEGACY_CAPABILITIES;
+}
+
+/**
+ * v0.1 convenience entry. Thin wrapper over runTurn(): it assembles the
+ * initial messages, adapts the legacy client / ToolRegistry, maps kernel events
+ * back to the old AgentEvent shape and turns budget exhaustion into
+ * MaxStepsExceededError. New code should call runTurn() directly.
+ */
 export async function runAgent(options: AgentOptions, userInput: string): Promise<string> {
   const { client, model, tools, systemPrompt, workspaceRoot } = options;
   const maxSteps = options.maxSteps ?? 12;
@@ -26,25 +49,53 @@ export async function runAgent(options: AgentOptions, userInput: string): Promis
     { role: "system", content: systemPrompt },
     { role: "user", content: userInput },
   ];
-  const specs = tools.specs();
 
-  for (let step = 1; step <= maxSteps; step += 1) {
-    const response = await client.chat({ model, messages, tools: specs.length > 0 ? specs : undefined });
-    const assistant: Message = { role: "assistant", content: response.content, toolCalls: response.toolCalls };
-    messages.push(assistant);
+  let modelCalls = 0;
+  const step = (): number => Math.max(1, modelCalls);
+  const kernelClient: KernelLlmClient = {
+    capabilities: capabilitiesOf(client),
+    chat(request, callOptions) {
+      modelCalls += 1;
+      return isKernelClient(client) ? client.chat(request, callOptions) : client.chat(request);
+    },
+  };
 
-    if (response.toolCalls.length === 0) {
-      emit({ type: "final", step, content: response.content });
-      return response.content;
+  const pendingCalls = new Map<string, ToolCall>();
+  let assistantText = "";
+  const onKernelEvent = (event: KernelEvent): void => {
+    if (event.type === "text_delta") {
+      assistantText = event.text;
+    } else if (event.type === "tool_call_start") {
+      const call: ToolCall = { id: event.toolCallId, name: event.name, arguments: event.arguments };
+      pendingCalls.set(call.id, call);
+      emit({ type: "assistant", step: step(), content: assistantText, toolCalls: [call] });
+      assistantText = "";
+    } else if (event.type === "tool_result") {
+      const call = pendingCalls.get(event.toolCallId) ?? { id: event.toolCallId, name: "unknown", arguments: "" };
+      pendingCalls.delete(event.toolCallId);
+      emit({ type: "tool_result", step: step(), call, result: event.result.content });
     }
+  };
 
-    emit({ type: "assistant", step, content: response.content, toolCalls: response.toolCalls });
-    for (const call of response.toolCalls) {
-      const result = await tools.execute(call.name, call.arguments, { workspaceRoot });
-      emit({ type: "tool_result", step, call, result });
-      messages.push({ role: "tool", toolCallId: call.id, content: result });
-    }
+  const result = await runTurn({
+    messages,
+    model,
+    client: kernelClient,
+    tools: tools.definitions(),
+    workspaceRoot,
+    limits: { maxModelCalls: maxSteps },
+    emit: onKernelEvent,
+  });
+
+  if (result.status === "completed") {
+    emit({ type: "final", step: step(), content: result.finalText });
+    return result.finalText;
   }
-
-  throw new MaxStepsExceededError(`agent did not finish within ${maxSteps} step(s)`);
+  if (result.status === "max_model_calls") {
+    throw new MaxStepsExceededError(`agent did not finish within ${maxSteps} step(s)`);
+  }
+  if (result.status === "aborted") {
+    throw new Error("agent run was aborted");
+  }
+  throw new Error(result.error?.message ?? `agent run failed with status ${result.status}`);
 }

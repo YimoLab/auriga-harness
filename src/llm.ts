@@ -1,11 +1,13 @@
-import type { ChatRequest, ChatResponse, LlmClient, Message, ToolCall } from "./types.ts";
-import { errorMessage } from "./tools.ts";
+import type { ChatRequest, ChatResponse, Message, ToolCall } from "./types.ts";
+import type { LlmCallOptions, LlmCapabilities, LlmClient } from "./core/contracts.ts";
+import { ProviderError, isRetryableHttpStatus } from "./core/errors.ts";
 
 export interface OpenAiCompatOptions {
   baseUrl: string;
   apiKey?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  capabilities?: Partial<LlmCapabilities>;
 }
 
 function truncate(text: string, max: number): string {
@@ -49,20 +51,40 @@ function normalizeToolCall(raw: unknown, index: number): ToolCall {
   return { id, name: fn.name, arguments: args };
 }
 
+function parseUsage(raw: unknown): ChatResponse["usage"] | undefined {
+  if (!isRecord(raw)) return undefined;
+  const input = raw.prompt_tokens ?? raw.inputTokens;
+  const output = raw.completion_tokens ?? raw.outputTokens;
+  if (typeof input !== "number" || typeof output !== "number") return undefined;
+  if (!Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output < 0) return undefined;
+  return { inputTokens: input, outputTokens: output };
+}
+
+function errorName(error: unknown): string {
+  return isRecord(error) && typeof error.name === "string" ? error.name : "";
+}
+
 export class OpenAiCompatClient implements LlmClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  readonly capabilities: LlmCapabilities;
 
   constructor(options: OpenAiCompatOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
     this.apiKey = options.apiKey ?? "";
     this.timeoutMs = options.timeoutMs ?? 120_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.capabilities = {
+      supportsTools: true,
+      supportsStreaming: false,
+      reportsUsage: true,
+      ...options.capabilities,
+    };
   }
 
-  async chat(request: ChatRequest): Promise<ChatResponse> {
+  async chat(request: ChatRequest, options?: LlmCallOptions): Promise<ChatResponse> {
     const body: Record<string, unknown> = {
       model: request.model,
       messages: request.messages.map(toWireMessage),
@@ -75,38 +97,105 @@ export class OpenAiCompatClient implements LlmClient {
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
 
+    const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
+    const callerSignal = options?.signal;
+    const signal = callerSignal === undefined ? timeoutSignal : AbortSignal.any([timeoutSignal, callerSignal]);
+    const transportError = (error: unknown): ProviderError => {
+      if (callerSignal?.aborted) {
+        return new ProviderError("LLM request was aborted by the caller", {
+          kind: "aborted",
+          code: "aborted",
+          retryable: false,
+          cause: error,
+        });
+      }
+      if (timeoutSignal.aborted || errorName(error) === "TimeoutError") {
+        return new ProviderError(`LLM request timed out after ${this.timeoutMs}ms`, {
+          kind: "timeout",
+          code: "timeout",
+          retryable: true,
+          cause: error,
+        });
+      }
+      const detail = error instanceof Error ? error.message : String(error);
+      return new ProviderError(`LLM request failed: ${detail}`, {
+        kind: "network",
+        code: "network_error",
+        retryable: true,
+        cause: error,
+      });
+    };
+
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
         method: "POST",
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal,
       });
     } catch (error) {
-      throw new Error(`LLM request failed: ${errorMessage(error)}`);
+      throw transportError(error);
     }
 
-    const rawText = await response.text();
+    let rawText: string;
+    try {
+      rawText = await response.text();
+    } catch (error) {
+      throw transportError(error);
+    }
+
     if (!response.ok) {
-      throw new Error(`LLM request failed with HTTP ${response.status}: ${truncate(rawText, 800)}`);
+      throw new ProviderError(`LLM request failed with HTTP ${response.status}: ${truncate(rawText, 800)}`, {
+        kind: "http",
+        code: `http_${response.status}`,
+        retryable: isRetryableHttpStatus(response.status),
+        status: response.status,
+      });
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawText);
-    } catch {
-      throw new Error(`LLM returned invalid JSON: ${truncate(rawText, 300)}`);
+    } catch (error) {
+      throw new ProviderError(`LLM returned invalid JSON: ${truncate(rawText, 300)}`, {
+        kind: "parse",
+        code: "invalid_json",
+        retryable: false,
+        cause: error,
+      });
     }
     if (!isRecord(parsed) || !Array.isArray(parsed.choices) || parsed.choices.length === 0) {
-      throw new Error(`LLM response is missing choices[0]: ${truncate(rawText, 300)}`);
+      throw new ProviderError(`LLM response is missing choices[0]: ${truncate(rawText, 300)}`, {
+        kind: "parse",
+        code: "invalid_response",
+        retryable: false,
+      });
     }
     const choice = parsed.choices[0];
     const message = isRecord(choice) ? choice.message : undefined;
-    if (!isRecord(message)) throw new Error(`LLM response is missing choices[0].message: ${truncate(rawText, 300)}`);
+    if (!isRecord(message)) {
+      throw new ProviderError(`LLM response is missing choices[0].message: ${truncate(rawText, 300)}`, {
+        kind: "parse",
+        code: "invalid_response",
+        retryable: false,
+      });
+    }
 
     const rawCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
-    const toolCalls = rawCalls.map(normalizeToolCall);
+    let toolCalls: ToolCall[];
+    try {
+      toolCalls = rawCalls.map(normalizeToolCall);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new ProviderError(`LLM response has invalid tool_calls: ${detail}`, {
+        kind: "parse",
+        code: "invalid_response",
+        retryable: false,
+        cause: error,
+      });
+    }
     const content = typeof message.content === "string" ? message.content : "";
-    return { content, toolCalls };
+    const usage = this.capabilities.reportsUsage ? parseUsage(parsed.usage) : undefined;
+    return usage === undefined ? { content, toolCalls } : { content, toolCalls, usage };
   }
 }

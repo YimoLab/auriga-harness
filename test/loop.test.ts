@@ -135,3 +135,29 @@ test("runAgent stops with MaxStepsExceededError when the model keeps calling too
     assert.equal(client.requests.length, 2);
   });
 });
+
+test("runAgent forwards kernel-capable clients and builtin tools expose the v0.2 contract", async () => {
+  await withTempWorkspace(async (root) => {
+    assert.equal(readFileTool.risk, "read");
+    const signals: Array<AbortSignal | undefined> = [];
+    const client: LlmClient & {
+      capabilities: { supportsTools: boolean; supportsStreaming: boolean; reportsUsage: boolean };
+    } = {
+      capabilities: { supportsTools: true, supportsStreaming: false, reportsUsage: true },
+      async chat(_request: ChatRequest, options?: { signal?: AbortSignal }) {
+        signals.push(options?.signal);
+        return { content: "kernel answer", toolCalls: [], usage: { inputTokens: 1, outputTokens: 2 } };
+      },
+    };
+    const answer = await runAgent(
+      { client, model: "test-model", tools: builtinTools(), systemPrompt: "test", workspaceRoot: root, maxSteps: 2 },
+      "hello",
+    );
+    assert.equal(answer, "kernel answer");
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0]?.aborted, false);
+
+    const registry = new ToolRegistry([readFileTool]);
+    assert.equal(await registry.execute("read_file", "{}", { workspaceRoot: root }), 'Error: argument "path" must be a string');
+  });
+});
