@@ -7,7 +7,7 @@
 | 需求基线 | [PRD.md](./PRD.md) v1.2 |
 | 代码基线 | v0.1.0，提交 `1b300e9`（`origin/main`） |
 | 规划范围 | v0.2.0 内核边界 → v0.3.0 会话与可恢复 → v0.4.0 扩展与多代理，以及贯穿的工程质量工作 |
-| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、5.1 已完成；下一步从 1.2.1 / 1.2.2 开始 |
+| 执行状态 | 2026-12-31：0.1–0.3、1.1.1、1.1.2、1.2.1–1.2.4、5.1 已完成；下一步从 1.2.5 兼容包装、1.3 Provider、1.4 工具流水线开始 |
 
 ---
 
@@ -62,10 +62,10 @@
 |---|---|---|---|---:|
 | 1.1.1 | 核心契约定稿 | `contracts` 类型与 `docs/architecture/contracts.md`：`AgentTurnRequest`、`AgentRunResult`、`RunStatus`、`EventEnvelope`、`AgentEvent`、`ToolResult`、`ApprovalRequest`、`ApprovalDecision`、`LlmClient` 能力描述；**已于 2026-12-31 冻结为 v0.2 契约**（`src/core/contracts.ts` 与 `docs/architecture/contracts.md`） | 0.2 | 0.50 |
 | 1.1.2 | ADR-0001 内核边界 | 记录：`runTurn` 无状态、宿主全注入、会话 / 存储分离、旧 `runAgent` 保留为薄包装、Event 不直接驱动 UI；**已于 2026-12-31 落盘**（`docs/adr/0001-turn-kernel-boundary.md`） | 1.1.1 | 0.25 |
-| 1.2.1 | 事件信封与发射器 | `events.ts`：`runId` / `seq` / `ts` 生成，`seq` 从 1 单调递增；`run_finish` 后拒绝发任何事件；`clock` / `idGenerator` 可注入；单测 | 1.1.1 | 0.50 |
-| 1.2.2 | `runTurn` 主体与依赖注入 | `turn.ts`：按 `messages + tools` 驱动模型 / 工具循环；client、tools、emit、clock、idGenerator、approval、signal、limits 全部经请求注入；不 import 会话 / 存储；脚本化 fake client 可完成完整回合 | 1.1.1、1.2.1 | 1.00 |
-| 1.2.3 | 结构化结果与状态映射 | `AgentRunResult` 五类 `status`（completed / max_model_calls / max_tool_calls / aborted / failed）、`finalText`、`messages`、`usage?`；触限优先级确定并写入代码 / 文档；旧 `MaxStepsExceededError` 兼容；单测 | 1.2.2 | 0.50 |
-| 1.2.4 | 取消语义 | `AbortSignal` 贯通模型请求与工具执行；取消后不再发起新模型 / 工具调用，不再发非终止事件；重复取消幂等；结果 `status = aborted`；覆盖“模型调用中取消”“工具执行中取消”单测 | 1.2.2 | 0.50 |
+| 1.2.1 | 事件信封与发射器 | `events.ts`：`runId` / `seq` / `ts` 生成，`seq` 从 1 单调递增；`run_finish` 后拒绝发任何事件；`clock` / `idGenerator` 可注入；单测。**已于 2026-12-31 完成**：`src/core/events.ts` + `test/events.test.ts`，同时校验工具/审批配对 | 1.1.1 | 0.50 |
+| 1.2.2 | `runTurn` 主体与依赖注入 | `turn.ts`：按 `messages + tools` 驱动模型 / 工具循环；client、tools、emit、clock、idGenerator、approval、signal、limits 全部经请求注入；不 import 会话 / 存储；脚本化 fake client 可完成完整回合。**已于 2026-12-31 完成**：`src/core/turn.ts` + `test/run-turn.test.ts`；新增可选 `workspaceRoot` 供工具上下文注入 | 1.1.1、1.2.1 | 1.00 |
+| 1.2.3 | 结构化结果与状态映射 | `AgentRunResult` 五类 `status`（completed / max_model_calls / max_tool_calls / aborted / failed）、`finalText`、`messages`、`usage?`；触限优先级确定并写入代码 / 文档；旧 `MaxStepsExceededError` 兼容；单测。**已于 2026-12-31 完成**：状态映射与触限测试入 `test/run-turn.test.ts`，旧 `runAgent` 路径保持兼容 | 1.2.2 | 0.50 |
+| 1.2.4 | 取消语义 | `AbortSignal` 贯通模型请求与工具执行；取消后不再发起新模型 / 工具调用，不再发非终止事件；重复取消幂等；结果 `status = aborted`；覆盖“模型调用中取消”“工具执行中取消”单测。**已于 2026-12-31 完成**：AbortSignal 注入 `client.chat` 与工具上下文；已完成的工具调用补发 aborted 结果以保持 `tool_call_start/result` 配对 | 1.2.2 | 0.50 |
 | 1.2.5 | `runAgent` 兼容包装 | 旧入口改为基于 `runTurn` 的薄包装；旧 6 测试全部通过；README 标注其为便捷包装而非内核 | 1.2.2–1.2.4 | 0.25 |
 | 1.3 | Provider 能力描述与错误归一 | `LlmClient` 能力声明（supportsTools / streaming / usage）；错误归一为超时 / 网络 / HTTP / 解析类别；旧 OpenAI 兼容客户端迁移到新契约；核心与 CLI 中无 provider 名特判；单测 | 1.1.1 | 0.50 |
 | 1.4.1 | 工具契约升级 | `ToolDefinition` 增加类别（read / write / exec）与副作用元数据；`execute(args, ctx)` 的 ctx 含 `workspaceRoot`、`signal`、进度回调；返回 `ToolResult`；内置只读工具迁移，旧接口经适配器保留 | 1.1.1 | 0.50 |
@@ -329,7 +329,8 @@ flowchart LR
 3. **已完成 0.3**：`docs/adr/0000-template.md`、`docs/adr/README.md`、`CHANGELOG.md` 就绪；README 路线图已与 PRD 里程碑对齐。
 4. **已完成 1.1.1 / 1.1.2**：v0.2 核心契约冻结于 `src/core/contracts.ts` 与 [docs/architecture/contracts.md](./architecture/contracts.md)；内核边界决策见 [ADR-0001](./adr/0001-turn-kernel-boundary.md)。
 5. **已完成 5.1**：`.github/workflows/ci.yml` 在 Ubuntu + Windows 上以 Node 22.18.0 与当前 LTS 运行 typecheck / build / test。
-6. **下一步（M1 实现）**：按 `1.2.1 事件发射器 → 1.2.2 runTurn → 1.2.3 结构化结果 / 1.2.4 取消 / 1.2.5 兼容包装` 推进；并行或紧随其后做 `1.3 Provider`、`1.4 工具流水线`。
+6. **已完成 1.2.1–1.2.4**：`src/core/events.ts`、`src/core/turn.ts`、`test/events.test.ts`、`test/run-turn.test.ts`；`npm test` 19/19 通过（旧 6 + 新 13）。
+7. **下一步（M1 实现）**：先做 `1.2.5 runAgent 兼容包装`，随后推进 `1.3 Provider` 与 `1.4 工具流水线`（含独立校验/审批/执行模块）。
 
 ---
 
@@ -337,6 +338,7 @@ flowchart LR
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.2.1 | 2026-12-31 | 记录 1.2.1–1.2.4 完成：事件发射器、`runTurn` 主循环、结构化状态/预算与取消语义；测试增至 19 个；`workspaceRoot` 作为请求可选字段补充进契约 |
 | v1.2 | 2026-12-31 | M0 评审落定：Q-4–Q-8 采用推荐默认值并定稿；记录 0.1–0.3、1.1.1、1.1.2、5.1 已完成的实际产出；需求基线同步到 PRD v1.2；估算不变 |
 | v1.1 | 2026-12-31 | 同步作者对 Q-1–Q-3 的定稿：`run_command` 为模型工具、默认不经 shell、超时 60s；审批三选项、非 TTY 默认拒绝；`edit_file` 多匹配报错并提供显式 `replace_all`。更新 1.5.2 / 1.5.3 / 1.5.4、0.2 与 G0；人日不变 |
 | v1.0（评审稿） | 2026-12-30 | 基于 PRD v1.0 与 v0.1.0 基线首版；53 个工作包，35.00 人日 + 5.25 缓冲 |

@@ -87,6 +87,7 @@ run_finish
 4. `approve` 缺省、返回 `deny`、抛异常或返回非法值时：仍发射 `permission_request` 与 `permission_decision`（`deny`），再以 `isError: true` 的 `tool_result` 结束；工具不执行。
 5. 工具预算耗尽时，尚未处理的每个工具调用仍发射 `tool_call_start` 和 `tool_result`（`isError: true`，`details.code` 为 `tool_call_limit`），然后发射 `run_finish`，`status: "max_tool_calls"`。
 6. `emit` 是同步回调，必须快速返回且不得抛异常；宿主违约导致的异常不在事件完整性保证范围内。
+7. 取消发生在上游调用进行中时：不再发起新的模型或工具调用；为保持工具事件配对，正在进行的工具调用会补发一条 `tool_result`（`isError: true`，`details.code` 为 `aborted`），随后立即以 `run_finish`（`status: "aborted"`）结束；尚未开始的剩余工具调用不发事件。
 
 ## 4. 单轮请求
 
@@ -97,6 +98,7 @@ interface AgentTurnRequest {
   readonly model: string;
   readonly client: LlmClient;
   readonly tools: readonly ToolDefinition[];
+  readonly workspaceRoot?: string;
   readonly approve?: (request: ApprovalRequest, signal: AbortSignal) => Promise<ApprovalDecision>;
   readonly emit?: (event: AgentEvent) => void;
   readonly signal?: AbortSignal;
@@ -112,13 +114,14 @@ interface AgentTurnRequest {
 | `model` | 非空字符串；传给 `client.chat` 与 `run_start.model` |
 | `client` | 唯一模型入口；v0.2 只使用 `chat()`，按非流式响应处理 |
 | `tools` | 本回合固定快照；缺省不等于空——契约要求显式传入数组，空数组表示无工具 |
+| `workspaceRoot` | 工具上下文中的工作区绝对路径；缺省用 `process.cwd()`。宿主（CLI / 会话层）应显式传入配置里的工作区根，内核不读配置文件 |
 | `approve` | 缺省时所有需要审批的工具 fail-closed |
 | `emit` | 缺省时丢弃事件，但事件序号/结果不变 |
 | `signal` | 取消令牌；触发后尽快终止，且不再发起新的模型/工具调用 |
 | `limits.maxModelCalls` | 正整数；缺省 12（沿用 v0.1 `maxSteps`） |
 | `limits.maxToolCalls` | 正整数；缺省 50；计数包括校验失败、被拒绝和触限的调用 |
-| `limits.deadlineMs` | 正毫秒数；从 run 开始按 `clock()` 计时；缺省无截止时间 |
-| `clock` | 用于 `ts` 与 `deadlineMs`；测试注入固定/可控时钟 |
+| `limits.deadlineMs` | 正毫秒数；v0.2 仅校验并保留字段，暂不强制截止；限时执行与超时分类在 v0.3 落地 |
+| `clock` | 用于 `ts`（以及后续 `deadlineMs` 实现）；测试注入固定/可控时钟 |
 | `idGenerator` | 生成 `runId` 和审批 `requestId`；必须唯一；`toolCallId` 来自模型/Provider 适配器 |
 
 **预算语义**：

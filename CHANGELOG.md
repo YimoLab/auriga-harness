@@ -9,11 +9,15 @@
 - v0.2 核心契约冻结：`src/core/contracts.ts` 与 `docs/architecture/contracts.md`，覆盖回合请求/结果、事件协议、工具结果、审批与 Provider 能力描述。
 - ADR-0001：单轮内核边界与依赖注入；ADR 模板与索引。
 - GitHub Actions CI：Windows + Linux，Node 22.18.0 与当前 LTS。
+- `RunEventEmitter`：事件信封、`seq` / `ts`、终态唯一性，以及工具调用与审批事件配对校验。
+- `runTurn`：无状态回合内核，支持依赖注入、工具循环、审批 fail-closed、模型/工具预算、结构化状态、取消与 usage 聚合。
+- 新增离线测试：`events.test.ts` 与 `run-turn.test.ts`，覆盖事件不变量、成功/审批/拒绝/异常/触限/取消/失败路径。
 
 ### Changed
 
 - PRD 与 WBS 更新到 v1.2：Q-4–Q-8 采用推荐默认值，Q-1–Q-8 全部定稿。
 - README 路线图与 PRD 里程碑对齐，并链接需求、WBS 与架构文档。
+- `AgentTurnRequest` 增加可选 `workspaceRoot`；v0.2 暂不强制 `deadlineMs`，限时执行后置 v0.3。
 
 ## [0.1.0] - 2026-12-30
 

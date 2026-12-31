@@ -128,7 +128,7 @@ export interface RunLimits {
   readonly maxModelCalls?: number;
   /** Maximum number of model-requested tool calls entering the pipeline. v0.2 default: 50. */
   readonly maxToolCalls?: number;
-  /** Relative deadline in milliseconds, measured with clock() from run start. */
+  /** Relative deadline in milliseconds. v0.2 accepts and validates it but defers enforcement to v0.3. */
   readonly deadlineMs?: number;
 }
 
@@ -146,6 +146,8 @@ export interface AgentTurnRequest {
   readonly model: string;
   readonly client: LlmClient;
   readonly tools: readonly ToolDefinition[];
+  /** Absolute workspace root handed to tools. Defaults to process.cwd(). */
+  readonly workspaceRoot?: string;
   readonly approve?: ApprovalCallback;
   readonly emit?: EventSink;
   readonly signal?: AbortSignal;
