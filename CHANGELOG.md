@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 会话层 `AgentSession`（WBS 2.1）：`src/session/session.ts` 持有消息历史、system prompt、串行回合队列、运行状态与累计 usage，提供 `create / resume / send / cancel`，历史经请求传入无状态 `runTurn`；并发 `send` 按提交顺序排队，`cancel` 中止当前活动 run 且队列中消息继续执行；`src/session/store.ts` 定义 `SessionStore` 接口（`load` / `save`、`StoredSession` 快照、`SESSION_SCHEMA_VERSION = 1`）与 `InMemorySessionStore`；`src/index.ts` 导出会话模块。
+- 新增离线测试 `test/session.test.ts`（12 条）：system prompt 与历史分离、输入校验、空消息拒绝、usage 跨轮累计、存储快照与 `resume` 回填、缺失 / 不兼容 / 损坏会话报错、并发发送串行化、取消后队列续跑、无活动 run 取消为 no-op、存储失败不污染历史、消息快照不可变；测试总数增至 112。
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

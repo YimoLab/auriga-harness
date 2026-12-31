@@ -24,9 +24,9 @@ Auriga 是一个轻量、可改造的 AI 智能体运行框架（agent harness�
 - **配置与 CLI**：单次任务式命令行入口，支持 `--config`、`--model`、`--help`、`--version`。
 - **配置项**：`provider.*`、`agent.*`（含 `maxToolCalls`）、`tools.commandTimeoutMs` / `tools.commandOutputChars`、`approval.nonInteractive`（仅允许 `deny`，不提供自动放行或 bypass 模式）。
 - **事件驱动 CLI**：只订阅 `AgentEvent` 渲染到 stderr；TTY 下写 / 执行工具弹审批卡（拒绝 / 本次允许），非 TTY 默认拒绝并提示；退出码区分成功 / 运行失败 / 用法错误 / 配置错误 / 取消（SIGINT 130）。
-- **离线测试**：100 个用例，用脚本化的假模型和本地 HTTP 桩覆盖主循环、事件协议、审批、工具流水线、内置工具、配置、CLI 交互、越界防护、超时截断与取消、错误恢复、步数上限和协议映射；其中含 11 个内核场景测试、6 个事件 golden 夹具与 4 个 CLI 端到端测试。
+- **离线测试**：112 个用例，用脚本化的假模型和本地 HTTP 桩覆盖主循环、事件协议、审批、工具流水线、内置工具、配置、CLI 交互、越界防护、超时截断与取消、错误恢复、步数上限、协议映射与会话层；其中含 11 个内核场景测试、6 个事件 golden 夹具、4 个 CLI 端到端测试与 12 个会话层测试。
 
-尚未实现（见路线图）：流式输出、会话持久化、上下文压缩、子代理、插件系统、MCP。
+尚未实现（见路线图）：流式输出、JSONL 会话持久化、上下文压缩、子代理、插件系统、MCP；会话层 `AgentSession` 已在开发分支落地（内存参考存储 + 可替换 `SessionStore`）。
 
 ## 快速开始
 
@@ -127,10 +127,11 @@ auriga-harness/
 │  ├─ llm.ts       OpenAiCompatClient：OpenAI 兼容协议映射与错误处理
 │  ├─ tools.ts     ToolRegistry + 内置工具 read_file / list_dir / write_file / edit_file / run_command
 │  ├─ core/        无状态回合内核：contracts、events、turn、errors、validation、pipeline、tool-catalog、approval/
+│  ├─ session/     会话层：AgentSession 与可替换 SessionStore（WBS 2.1，v0.3 开发中）
 │  ├─ config.ts    配置加载、默认值与校验
 │  ├─ types.ts     消息、工具、LLM 客户端接口
 │  └─ index.ts     库入口，导出以上模块
-├─ test/           node:test 测试（14 个测试文件，100 条用例，含 golden 夹具）
+├─ test/           node:test 测试（15 个测试文件，112 条用例，含 golden 夹具）
 ├─ auriga.config.example.json
 ├─ LICENSE         Apache-2.0
 └─ NOTICE

@@ -37,7 +37,7 @@
     "build": "tsc -p tsconfig.json",
     "dev": "node src/cli.ts",
     "start": "node dist/cli.js",
-    "test": "node --test test/loop.test.ts test/llm.test.ts test/events.test.ts test/run-turn.test.ts test/validation.test.ts test/approval.test.ts test/pipeline.test.ts test/tool-catalog.test.ts test/tools.test.ts test/cli.test.ts test/config.test.ts test/scenarios.test.ts test/golden.test.ts test/cli-e2e.test.ts",
+    "test": "node --test test/loop.test.ts test/llm.test.ts test/events.test.ts test/run-turn.test.ts test/validation.test.ts test/approval.test.ts test/pipeline.test.ts test/tool-catalog.test.ts test/tools.test.ts test/cli.test.ts test/config.test.ts test/scenarios.test.ts test/golden.test.ts test/cli-e2e.test.ts test/session.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
