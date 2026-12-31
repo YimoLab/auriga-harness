@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
 ### Added
 
 - v0.2 核心契约冻结：`src/core/contracts.ts` 与 `docs/architecture/contracts.md`，覆盖回合请求/结果、事件协议、工具结果、审批与 Provider 能力描述。
@@ -20,6 +22,9 @@
 - 动手工具：`write_file`（工作区内创建 / 覆盖，1 MiB 上限，父目录 `realpath` 边界，拒写符号链接与非普通文件，返回写入字节数）、`edit_file`（默认唯一匹配，0 次 / 多次报错，显式 `replace_all: true` 全替换）、`run_command`（默认 `spawn(program, args)` 不经 shell，`shell: true` 显式开启，超时默认 60 000 ms，stdout / stderr 各截断至 20 000 字符，取消 / 超时终止进程树，结构化返回退出码与双流）；三者分别标注 `risk: "write"` / `"write"` / `"exec"`，经流水线审批；`allBuiltinTools()` 导出五个内置工具。
 - 新增离线测试 `tools.test.ts`（12 条），覆盖写入 / 越界 / 符号链接 / 超限 / 非普通文件 / 唯一与多匹配替换 / 退出码与 cwd / 元字符字面量 / `shell: true` / 超时 / 截断 / 取消杀进程 / 拒审批不落盘 / 审批放行；测试总数增至 62。
 - ADR-0002：命令执行策略与审批默认值（`run_command` 默认不经 shell、超时 60 秒、输出截断上限、审批三选项与非 TTY 默认拒绝、`edit_file` 多匹配 `replace_all`）。
+- CLI 事件驱动与审批交互：`src/cli.ts` 只订阅 `AgentEvent` 渲染工具进度、审批卡与工具结果到 stderr；TTY 下以 `允许本次执行？[y/N]` 询问（仅 `y` / `yes` 放行 `allow_once`），非 TTY 默认拒绝并打印提示；保留 `-c/--config`、`-m/--model`、`-h/--help`、`-v/--version`；退出码 0 / 1 / 2 / 3 / 130 区分成功、运行失败、用法错误、配置错误与取消（SIGINT）。
+- 配置扩展：`agent.maxToolCalls`、`tools.commandTimeoutMs`、`tools.commandOutputChars`、`approval.nonInteractive`（仅允许 `"deny"`，拒绝自动放行或 bypass）；`createRunCommandTool({ defaultTimeoutMs, maxOutputChars })` 让装配层传入命令默认值，`runCommandTool` 与 `allBuiltinTools()` 保持原常量兼容。
+- 新增离线测试：`cli.test.ts`（8 条）与 `config.test.ts`（8 条），覆盖参数解析、渲染、TTY / 非 TTY 审批、配置默认值与校验、示例配置与命令工厂；测试总数增至 78。
 
 ### Changed
 
@@ -27,6 +32,7 @@
 - README 路线图与 PRD 里程碑对齐，并链接需求、WBS 与架构文档。
 - `AgentTurnRequest` 增加可选 `workspaceRoot`；v0.2 暂不强制 `deadlineMs`，限时执行后置 v0.3。
 - `runAgent` 改为 `runTurn` 的薄兼容包装；`ToolDefinition` 迁至 `src/core/contracts.ts`，`src/types.ts` 仅保留消息与协议类型；内置工具改为返回 `ToolResult` 并标注 `risk`。
+- 版本号升至 `0.2.0`；`auriga.config.example.json` 与 README 配置参考同步新增字段。
 
 ## [0.1.0] - 2026-12-30
 

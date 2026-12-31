@@ -1,6 +1,6 @@
 {
   "name": "auriga-harness",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A lightweight, hackable AI agent harness: agent loop, tool use, permissions and sessions in one small core. Bring your own model, tools and UI.",
   "license": "Apache-2.0",
   "type": "module",
@@ -37,7 +37,7 @@
     "build": "tsc -p tsconfig.json",
     "dev": "node src/cli.ts",
     "start": "node dist/cli.js",
-    "test": "node --test test/loop.test.ts test/llm.test.ts test/events.test.ts test/run-turn.test.ts test/validation.test.ts test/approval.test.ts test/pipeline.test.ts test/tool-catalog.test.ts test/tools.test.ts",
+    "test": "node --test test/loop.test.ts test/llm.test.ts test/events.test.ts test/run-turn.test.ts test/validation.test.ts test/approval.test.ts test/pipeline.test.ts test/tool-catalog.test.ts test/tools.test.ts test/cli.test.ts test/config.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

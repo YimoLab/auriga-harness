@@ -6,7 +6,7 @@
 
 Auriga 是一个轻量、可改造的 AI 智能体运行框架（agent harness）：智能体主循环、工具调用、模型接入、配置和 CLI 都在一个可读的小核心里。名字取自拉丁语“御者”（也是御夫座）——模型负责奔跑，缰绳在你手里。
 
-> 当前版本 **v0.1.0**：最小可运行闭环已经跑通，功能刻意保持克制，方便边读边改。路线图见文末；需求、工作分解与架构决策分别见 [PRD](docs/PRD.md)、[WBS](docs/WBS.md) 与 [ADR 索引](docs/adr/README.md)。
+> 当前版本 **v0.2.0**：无状态回合内核、工具流水线与审批、五个内置工具和事件驱动 CLI 已经就绪，功能刻意保持克制，方便边读边改。路线图见文末；需求、工作分解与架构决策分别见 [PRD](docs/PRD.md)、[WBS](docs/WBS.md) 与 [ADR 索引](docs/adr/README.md)。
 
 ## 它现在能做什么
 
@@ -22,9 +22,11 @@ Auriga 是一个轻量、可改造的 AI 智能体运行框架（agent harness�
 - **错误回填**：未知工具、非法 JSON 参数、文件不存在等都会变成工具结果文本返回给模型，让它自行纠正，而不是让进程崩溃。
 - **工具流水线与审批**：解析与 Schema 校验 → 审批（`deny` / `allow_once` / `allow_session`，无回调或异常时 fail-closed）→ 执行 → 结构化 `ToolResult` 与事件；`runTurn` 回合开始冻结工具快照，多个工具调用按模型顺序串行处理。
 - **配置与 CLI**：单次任务式命令行入口，支持 `--config`、`--model`、`--help`、`--version`。
-- **离线测试**：62 个用例，用脚本化的假模型和本地 HTTP 桩覆盖主循环、事件协议、审批、工具流水线、内置工具、越界防护、超时截断与取消、错误恢复、步数上限和协议映射。
+- **配置项**：`provider.*`、`agent.*`（含 `maxToolCalls`）、`tools.commandTimeoutMs` / `tools.commandOutputChars`、`approval.nonInteractive`（仅允许 `deny`，不提供自动放行或 bypass 模式）。
+- **事件驱动 CLI**：只订阅 `AgentEvent` 渲染到 stderr；TTY 下写 / 执行工具弹审批卡（拒绝 / 本次允许），非 TTY 默认拒绝并提示；退出码区分成功 / 运行失败 / 用法错误 / 配置错误 / 取消（SIGINT 130）。
+- **离线测试**：78 个用例，用脚本化的假模型和本地 HTTP 桩覆盖主循环、事件协议、审批、工具流水线、内置工具、配置、CLI 交互、越界防护、超时截断与取消、错误恢复、步数上限和协议映射。
 
-尚未实现（见路线图）：CLI 事件驱动与交互式审批卡、`--approval-policy`、流式输出、会话持久化、上下文压缩、子代理、插件系统、MCP。
+尚未实现（见路线图）：流式输出、会话持久化、上下文压缩、子代理、插件系统、MCP。
 
 ## 快速开始
 
@@ -97,8 +99,12 @@ auriga --help
 | `provider.apiKeyEnv` | `DEEPSEEK_API_KEY` | 保存 API 密钥的环境变量名 |
 | `provider.timeoutMs` | `120000` | 单次模型请求超时（毫秒） |
 | `agent.maxSteps` | `12` | 主循环最多调用模型的轮数 |
+| `agent.maxToolCalls` | `50` | 单回合最多进入流水线的工具调用数（含非法参数、被拒绝与触限的调用） |
 | `agent.workspaceRoot` | `.` | 工具可访问的工作区根目录，相对路径按配置文件所在目录解析 |
 | `agent.systemPrompt` | 内置提示词 | 给模型的系统提示词 |
+| `tools.commandTimeoutMs` | `60000` | `run_command` 的默认超时（毫秒），可被模型调用参数 `timeout_ms` 覆盖 |
+| `tools.commandOutputChars` | `20000` | `run_command` stdout / stderr 各自保留的最大字符数，超出即截断 |
+| `approval.nonInteractive` | `"deny"` | 非 TTY 环境下的审批默认动作；只接受 `"deny"`，其他取值会抛出配置错误 |
 
 ## 架构
 
@@ -124,7 +130,7 @@ auriga-harness/
 │  ├─ config.ts    配置加载、默认值与校验
 │  ├─ types.ts     消息、工具、LLM 客户端接口
 │  └─ index.ts     库入口，导出以上模块
-├─ test/           node:test 测试（9 个测试文件，62 条用例）
+├─ test/           node:test 测试（11 个测试文件，78 条用例）
 ├─ auriga.config.example.json
 ├─ LICENSE         Apache-2.0
 └─ NOTICE

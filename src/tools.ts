@@ -258,9 +258,9 @@ export const editFileTool: ToolDefinition = {
   },
 };
 
-function appendOutput(state: { text: string; truncated: boolean }, chunk: string): void {
+function appendOutput(state: { text: string; truncated: boolean }, chunk: string, maxChars: number): void {
   if (state.truncated) return;
-  const remaining = MAX_COMMAND_OUTPUT_CHARS - state.text.length;
+  const remaining = maxChars - state.text.length;
   if (chunk.length <= remaining) {
     state.text += chunk;
     return;
@@ -288,108 +288,121 @@ function killProcessTree(child: ChildProcess): void {
   }
 }
 
-export const runCommandTool: ToolDefinition = {
-  name: "run_command",
-  description:
-    "Run a program inside the workspace directory. This is a model-facing tool (not the auriga CLI). " +
-    "By default the program is spawned directly without a shell (spawn(program, args)); set shell: true " +
-    "only when pipes or redirection are needed. Requires approval. Timeout defaults to 60000 ms " +
-    "(override with timeout_ms); stdout/stderr are truncated; returns exit code and both streams.",
-  risk: "exec",
-  parameters: {
-    type: "object",
-    properties: {
-      program: { type: "string", description: "Executable to run (name on PATH or absolute path)." },
-      args: { type: "array", items: { type: "string" }, description: "Argument vector (default [])." },
-      shell: { type: "boolean", description: "Run through the platform shell for pipes/redirection (default false)." },
-      timeout_ms: { type: "integer", minimum: 1, description: "Timeout in milliseconds (default 60000)." },
+export interface RunCommandToolOptions {
+  /** Default timeout when the model does not pass timeout_ms (default 60 000 ms). */
+  readonly defaultTimeoutMs?: number;
+  /** Maximum characters kept for stdout and for stderr separately (default 20 000). */
+  readonly maxOutputChars?: number;
+}
+
+export function createRunCommandTool(options: RunCommandToolOptions = {}): ToolDefinition {
+  const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
+  const maxOutputChars = options.maxOutputChars ?? MAX_COMMAND_OUTPUT_CHARS;
+  return {
+    name: "run_command",
+    description:
+      "Run a program inside the workspace directory. This is a model-facing tool (not the auriga CLI). " +
+      "By default the program is spawned directly without a shell (spawn(program, args)); set shell: true " +
+      `only when pipes or redirection are needed. Requires approval. Timeout defaults to ${defaultTimeoutMs} ms ` +
+      "(override with timeout_ms); stdout/stderr are truncated; returns exit code and both streams.",
+    risk: "exec",
+    parameters: {
+      type: "object",
+      properties: {
+        program: { type: "string", description: "Executable to run (name on PATH or absolute path)." },
+        args: { type: "array", items: { type: "string" }, description: "Argument vector (default [])." },
+        shell: { type: "boolean", description: "Run through the platform shell for pipes/redirection (default false)." },
+        timeout_ms: { type: "integer", minimum: 1, description: `Timeout in milliseconds (default ${defaultTimeoutMs}).` },
+      },
+      required: ["program"],
+      additionalProperties: false,
     },
-    required: ["program"],
-    additionalProperties: false,
-  },
-  async execute(args, ctx): Promise<ToolResult> {
-    const program = requireString(args, "program");
-    if (program.trim() === "") throw new Error('argument "program" must not be empty');
-    let commandArgs: string[] = [];
-    if (args.args !== undefined) {
-      if (!Array.isArray(args.args) || args.args.some((item) => typeof item !== "string")) {
-        throw new Error('argument "args" must be an array of strings');
+    async execute(args, ctx): Promise<ToolResult> {
+      const program = requireString(args, "program");
+      if (program.trim() === "") throw new Error('argument "program" must not be empty');
+      let commandArgs: string[] = [];
+      if (args.args !== undefined) {
+        if (!Array.isArray(args.args) || args.args.some((item) => typeof item !== "string")) {
+          throw new Error('argument "args" must be an array of strings');
+        }
+        commandArgs = [...(args.args as string[])];
       }
-      commandArgs = [...(args.args as string[])];
-    }
-    const useShell = requireBoolean(args, "shell", false);
-    const timeoutMs = optionalPositiveInt(args, "timeout_ms", DEFAULT_COMMAND_TIMEOUT_MS);
-    const root = await realpath(path.resolve(ctx.workspaceRoot));
+      const useShell = requireBoolean(args, "shell", false);
+      const timeoutMs = optionalPositiveInt(args, "timeout_ms", defaultTimeoutMs);
+      const root = await realpath(path.resolve(ctx.workspaceRoot));
 
-    return await new Promise<ToolResult>((resolve) => {
-      let settled = false;
-      let timedOut = false;
-      const stdout = { text: "", truncated: false };
-      const stderr = { text: "", truncated: false };
+      return await new Promise<ToolResult>((resolve) => {
+        let settled = false;
+        let timedOut = false;
+        const stdout = { text: "", truncated: false };
+        const stderr = { text: "", truncated: false };
 
-      const child = spawn(program, commandArgs, {
-        cwd: root,
-        shell: useShell,
-        windowsHide: true,
-        detached: process.platform !== "win32",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-
-      const timer = setTimeout(() => {
-        timedOut = true;
-        killProcessTree(child);
-      }, timeoutMs);
-
-      const onAbort = (): void => {
-        killProcessTree(child);
-      };
-      if (ctx.signal.aborted) onAbort();
-      else ctx.signal.addEventListener("abort", onAbort, { once: true });
-
-      const cleanup = (): void => {
-        clearTimeout(timer);
-        ctx.signal.removeEventListener("abort", onAbort);
-      };
-
-      const finish = (exitCode: number | null, spawnError?: string): void => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const truncated = stdout.truncated || stderr.truncated;
-        const isError = spawnError !== undefined || timedOut || exitCode !== 0;
-        const outSuffix = stdout.truncated ? `\n[truncated at ${MAX_COMMAND_OUTPUT_CHARS} characters]` : "";
-        const errSuffix = stderr.truncated ? `\n[truncated at ${MAX_COMMAND_OUTPUT_CHARS} characters]` : "";
-        const lines: string[] = [];
-        if (spawnError !== undefined) lines.push(`failed to start command: ${spawnError}`);
-        lines.push(`exit code: ${exitCode === null ? "(none)" : exitCode}${timedOut ? " (timed out)" : ""}`);
-        lines.push(`stdout:\n${stdout.text}${outSuffix}`);
-        lines.push(`stderr:\n${stderr.text}${errSuffix}`);
-        resolve({
-          content: lines.join("\n"),
-          isError,
-          details: {
-            program,
-            args: commandArgs,
-            shell: useShell,
-            exitCode,
-            stdout: stdout.text,
-            stderr: stderr.text,
-            timedOut,
-            truncated,
-            ...(spawnError === undefined ? {} : { spawnError }),
-          },
+        const child = spawn(program, commandArgs, {
+          cwd: root,
+          shell: useShell,
+          windowsHide: true,
+          detached: process.platform !== "win32",
+          stdio: ["ignore", "pipe", "pipe"],
         });
-      };
 
-      child.stdout?.setEncoding("utf8");
-      child.stderr?.setEncoding("utf8");
-      child.stdout?.on("data", (chunk: string) => appendOutput(stdout, chunk));
-      child.stderr?.on("data", (chunk: string) => appendOutput(stderr, chunk));
-      child.on("error", (error) => finish(null, errorMessage(error)));
-      child.on("close", (code) => finish(code));
-    });
-  },
-};
+        const timer = setTimeout(() => {
+          timedOut = true;
+          killProcessTree(child);
+        }, timeoutMs);
+
+        const onAbort = (): void => {
+          killProcessTree(child);
+        };
+        if (ctx.signal.aborted) onAbort();
+        else ctx.signal.addEventListener("abort", onAbort, { once: true });
+
+        const cleanup = (): void => {
+          clearTimeout(timer);
+          ctx.signal.removeEventListener("abort", onAbort);
+        };
+
+        const finish = (exitCode: number | null, spawnError?: string): void => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          const truncated = stdout.truncated || stderr.truncated;
+          const isError = spawnError !== undefined || timedOut || exitCode !== 0;
+          const outSuffix = stdout.truncated ? `\n[truncated at ${maxOutputChars} characters]` : "";
+          const errSuffix = stderr.truncated ? `\n[truncated at ${maxOutputChars} characters]` : "";
+          const lines: string[] = [];
+          if (spawnError !== undefined) lines.push(`failed to start command: ${spawnError}`);
+          lines.push(`exit code: ${exitCode === null ? "(none)" : exitCode}${timedOut ? " (timed out)" : ""}`);
+          lines.push(`stdout:\n${stdout.text}${outSuffix}`);
+          lines.push(`stderr:\n${stderr.text}${errSuffix}`);
+          resolve({
+            content: lines.join("\n"),
+            isError,
+            details: {
+              program,
+              args: commandArgs,
+              shell: useShell,
+              exitCode,
+              stdout: stdout.text,
+              stderr: stderr.text,
+              timedOut,
+              truncated,
+              ...(spawnError === undefined ? {} : { spawnError }),
+            },
+          });
+        };
+
+        child.stdout?.setEncoding("utf8");
+        child.stderr?.setEncoding("utf8");
+        child.stdout?.on("data", (chunk: string) => appendOutput(stdout, chunk, maxOutputChars));
+        child.stderr?.on("data", (chunk: string) => appendOutput(stderr, chunk, maxOutputChars));
+        child.on("error", (error) => finish(null, errorMessage(error)));
+        child.on("close", (code) => finish(code));
+      });
+    },
+  };
+}
+
+export const runCommandTool: ToolDefinition = createRunCommandTool();
 
 /** Legacy ToolContext shape accepted by ToolRegistry.execute(). */
 export interface LegacyToolContext {
@@ -472,6 +485,6 @@ export function builtinTools(): ToolRegistry {
 }
 
 /** All v0.2 built-in tools, including write / edit / exec tools that require approval. */
-export function allBuiltinTools(): ToolRegistry {
-  return new ToolRegistry([readFileTool, listDirTool, writeFileTool, editFileTool, runCommandTool]);
+export function allBuiltinTools(options: RunCommandToolOptions = {}): ToolRegistry {
+  return new ToolRegistry([readFileTool, listDirTool, writeFileTool, editFileTool, createRunCommandTool(options)]);
 }

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { errorMessage } from "./tools.ts";
+import { DEFAULT_MAX_TOOL_CALLS } from "./core/turn.ts";
+import { DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_OUTPUT_CHARS, errorMessage } from "./tools.ts";
 
 export interface AurigaConfig {
   provider: {
@@ -11,8 +12,16 @@ export interface AurigaConfig {
   };
   agent: {
     maxSteps: number;
+    maxToolCalls: number;
     systemPrompt: string;
     workspaceRoot: string;
+  };
+  tools: {
+    commandTimeoutMs: number;
+    commandOutputChars: number;
+  };
+  approval: {
+    nonInteractive: "deny";
   };
 }
 
@@ -29,8 +38,16 @@ export const DEFAULT_CONFIG: AurigaConfig = {
   },
   agent: {
     maxSteps: 12,
+    maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     workspaceRoot: ".",
+  },
+  tools: {
+    commandTimeoutMs: DEFAULT_COMMAND_TIMEOUT_MS,
+    commandOutputChars: MAX_COMMAND_OUTPUT_CHARS,
+  },
+  approval: {
+    nonInteractive: "deny",
   },
 };
 
@@ -63,6 +80,17 @@ function readPositiveInt(section: Record<string, unknown>, key: string, fallback
   return value;
 }
 
+function readNonInteractiveApproval(section: Record<string, unknown>, fallback: "deny"): "deny" {
+  const value = section["nonInteractive"];
+  if (value === undefined) return fallback;
+  if (value !== "deny") {
+    throw new ConfigError(
+      '"approval.nonInteractive" only supports "deny": Auriga does not provide an auto-allow or bypass mode (PRD Q-2 / ADR-0002)',
+    );
+  }
+  return "deny";
+}
+
 export async function loadConfig(configPath: string): Promise<AurigaConfig> {
   const absolutePath = path.resolve(configPath);
   let text: string;
@@ -84,6 +112,8 @@ export async function loadConfig(configPath: string): Promise<AurigaConfig> {
 
   const provider = readSection(raw, "provider");
   const agent = readSection(raw, "agent");
+  const tools = readSection(raw, "tools");
+  const approval = readSection(raw, "approval");
   const defaults = DEFAULT_CONFIG;
 
   const baseUrl = readString(provider, "baseUrl", defaults.provider.baseUrl, "provider.baseUrl");
@@ -105,8 +135,21 @@ export async function loadConfig(configPath: string): Promise<AurigaConfig> {
     },
     agent: {
       maxSteps: readPositiveInt(agent, "maxSteps", defaults.agent.maxSteps, "agent.maxSteps"),
+      maxToolCalls: readPositiveInt(agent, "maxToolCalls", defaults.agent.maxToolCalls, "agent.maxToolCalls"),
       systemPrompt: readString(agent, "systemPrompt", defaults.agent.systemPrompt, "agent.systemPrompt"),
       workspaceRoot,
+    },
+    tools: {
+      commandTimeoutMs: readPositiveInt(tools, "commandTimeoutMs", defaults.tools.commandTimeoutMs, "tools.commandTimeoutMs"),
+      commandOutputChars: readPositiveInt(
+        tools,
+        "commandOutputChars",
+        defaults.tools.commandOutputChars,
+        "tools.commandOutputChars",
+      ),
+    },
+    approval: {
+      nonInteractive: readNonInteractiveApproval(approval, defaults.approval.nonInteractive),
     },
   };
 }
