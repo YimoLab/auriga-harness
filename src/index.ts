@@ -12,5 +12,6 @@ export * from "./core/pipeline.ts";
 export * from "./core/tool-catalog.ts";
 export * from "./core/turn.ts";
 export * from "./session/store.ts";
+export * from "./session/jsonl-store.ts";
 export * from "./session/grants.ts";
 export * from "./session/session.ts";

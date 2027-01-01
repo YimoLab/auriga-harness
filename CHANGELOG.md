@@ -6,6 +6,9 @@
 
 ### Added
 
+- JSONL 会话持久化（WBS 2.4）：新增 `JsonlSessionStore`（`src/session/jsonl-store.ts`），每会话一个 `<sessionId>.jsonl`，首行 header 含 `schemaVersion` / 会话 id / 创建与更新时间 / system prompt / model，随后追加 message、关键 event（`permission_decision`、`compaction`）与 usage 记录；读取时校验版本、结构与会话 id，尾部半行或尾行损坏会被裁剪并通过 `repairFor(sessionId)` 报告（`droppedBytes`），中间行损坏抛出 `SessionStoreError` 且不改动文件；历史为前缀扩展时只追加，非前缀快照（如压缩）经临时文件 + rename 原子重写。
+- `AgentSession` 接入 JSONL 记录：新增只读 `events` 快照，每轮从事件流配对收集 `permission_decision`（工具、调用 id、风险、摘要与决定）并随快照落盘，`resume` 时回填到新实例；`usage` 与历史一起往返。
+- 新增离线测试 `test/jsonl-store.test.ts`（12 条）：header / 追加写入、跨实例 `resume` 续聊、usage 与权限决策往返、压缩事件往返、尾部半行与尾行损坏修复、合法尾行补换行、中间损坏拒绝、版本 / 结构 / sessionId 校验、非前缀原子重写、写失败不污染内存态；测试总数增至 140。
 - 会话级授权表（WBS 2.3）：`src/session/grants.ts` 提供 `approvalScope(tool, args, workspaceRoot)`（路径工具取归一化绝对路径、`run_command` 取 program + args + shell、其余取规范 JSON）与 `SessionGrantTable`；`AgentSession` 收到 `allow_session` 后记录“工具 + 目标范围”授权，同会话同范围后续调用直接放行且不再询问宿主，不同工具 / 不同路径仍重新询问，取消后迟到的 `allow_session` 不记录授权；`AgentSession.grants` 返回授权快照、`revokeGrant(tool, scope)` 撤销后下次重新询问；授权仅驻留会话内存，不随 `SessionStore` 持久化，新会话或 `resume` 的会话不复用；内核 `runTurn` 仍把 `allow_session` 当作单次放行，CLI 卡片保持两项。
 - 新增离线测试 `test/grants.test.ts`（10 条）：`approvalScope` 路径 / 命令 / 规范 JSON 归一，`SessionGrantTable` 增删查与快照不可变，`AgentSession` 记住 / 复用 / 撤销授权、不同工具与路径重新询问、授权不持久化且不跨会话复用、取消后迟到批准不记录；测试总数增至 128。
 - 运行生命周期与取消不复活（WBS 2.2）：`src/core/abort.ts` 提供 `awaitWithSignal(promise, signal)`，取消时立即以 `AbortError` 结束并忽略上游后续结算；`AgentTurnRequest` 新增可选 `runId`，`AgentSession` 在发起前预留 run id（`activeRunId` 可查）并只转发当前活动 run 且 `runId` 匹配的事件，被取消 run 的迟到事件与模型 / 工具结果不写入会话；模型调用、审批回调与工具执行三处均与取消信号竞速，忽略 `signal` 的客户端、审批回调或工具会被立即中止且其迟到返回值被丢弃；`runTurn` 校验 `runId` 为非空字符串。

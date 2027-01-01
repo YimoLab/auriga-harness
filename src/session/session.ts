@@ -1,5 +1,5 @@
 /**
- * AgentSession (WBS 2.1 / 2.2 / 2.3).
+ * AgentSession (WBS 2.1 / 2.2 / 2.3 / 2.4).
  *
  * Stateful conversation layer composed on top of the stateless runTurn
  * kernel. The session owns message history, system prompt, the serial turn
@@ -23,8 +23,8 @@ import type {
   Usage,
 } from "../core/contracts.ts";
 import { runTurn } from "../core/turn.ts";
-import { SESSION_SCHEMA_VERSION, SessionStoreError } from "./store.ts";
-import type { SessionStore, StoredSession } from "./store.ts";
+import { SESSION_SCHEMA_VERSION, SessionStoreError, validateStoredSession } from "./store.ts";
+import type { SessionEventRecord, SessionStore, StoredSession } from "./store.ts";
 import { SessionGrantTable, approvalScope } from "./grants.ts";
 import type { SessionGrant } from "./grants.ts";
 
@@ -72,6 +72,7 @@ interface InternalSessionOptions extends AgentSessionOptions {
   readonly sessionId: string;
   readonly systemPrompt: string;
   readonly initialMessages: readonly Message[];
+  readonly initialEvents?: readonly SessionEventRecord[];
   readonly createdAt: number;
   readonly updatedAt?: number;
   readonly usage?: Usage;
@@ -89,61 +90,12 @@ interface ActiveRun {
   readonly controller: AbortController;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function validateClientAndTools(options: { client: LlmClient; tools: readonly ToolDefinition[] }): void {
   if (!options.client || typeof options.client.chat !== "function") {
     throw new TypeError("client must provide chat()");
   }
   if (!Array.isArray(options.tools)) {
     throw new TypeError("tools must be an array");
-  }
-}
-
-function isStoredMessage(value: unknown): value is Message {
-  if (!isRecord(value) || typeof value.role !== "string") return false;
-  switch (value.role) {
-    case "system":
-    case "user":
-      return typeof value.content === "string";
-    case "assistant":
-      return (
-        typeof value.content === "string" &&
-        Array.isArray(value.toolCalls) &&
-        value.toolCalls.every(
-          (call) =>
-            isRecord(call) &&
-            typeof call.id === "string" &&
-            typeof call.name === "string" &&
-            typeof call.arguments === "string",
-        )
-      );
-    case "tool":
-      return typeof value.toolCallId === "string" && typeof value.content === "string";
-    default:
-      return false;
-  }
-}
-
-function validateStoredSession(stored: StoredSession, requestedId: string): void {
-  if (stored.sessionId !== requestedId) {
-    throw new SessionStoreError(`stored session "${requestedId}" has a mismatched sessionId`);
-  }
-  if (typeof stored.model !== "string" || stored.model.trim() === "") {
-    throw new SessionStoreError(`stored session "${requestedId}" has no model`);
-  }
-  if (typeof stored.systemPrompt !== "string") {
-    throw new SessionStoreError(`stored session "${requestedId}" has a malformed system prompt`);
-  }
-  if (!Array.isArray(stored.messages)) {
-    throw new SessionStoreError(`stored session "${requestedId}" has malformed messages`);
-  }
-  for (const message of stored.messages) {
-    if (!isStoredMessage(message)) {
-      throw new SessionStoreError(`stored session "${requestedId}" contains a malformed message`);
-    }
   }
 }
 
@@ -190,6 +142,7 @@ export class AgentSession {
   private readonly createdAt: number;
   private updatedAt: number;
   private history: Message[];
+  private eventsValue: SessionEventRecord[];
   private usageValue?: Usage;
   private readonly pending: PendingTurn[] = [];
   private active?: ActiveRun;
@@ -212,6 +165,7 @@ export class AgentSession {
     this.createdAt = options.createdAt;
     this.updatedAt = options.updatedAt ?? options.createdAt;
     this.history = options.initialMessages.map(cloneMessage);
+    this.eventsValue = (options.initialEvents ?? []).map((event) => structuredClone(event));
     this.usageValue = options.usage === undefined ? undefined : { ...options.usage };
   }
 
@@ -256,6 +210,7 @@ export class AgentSession {
       model: stored.model,
       systemPrompt: stored.systemPrompt,
       initialMessages: stored.messages,
+      initialEvents: stored.events ?? [],
       createdAt: stored.createdAt,
       updatedAt: stored.updatedAt,
       usage: stored.usage,
@@ -273,6 +228,11 @@ export class AgentSession {
   /** Snapshot of the conversation history without the system message. */
   get messages(): readonly Message[] {
     return this.history.map(cloneMessage);
+  }
+
+  /** Key events collected from committed runs (permission decisions, compactions). */
+  get events(): readonly SessionEventRecord[] {
+    return this.eventsValue.map((event) => structuredClone(event));
   }
 
   get usage(): Usage | undefined {
@@ -358,15 +318,33 @@ export class AgentSession {
           controller: new AbortController(),
         };
         this.active = run;
-        const emit =
-          this.sink === undefined
-            ? undefined
-            : (event: AgentEvent): void => {
-                // Drop events from a stale run: only the active run may emit,
-                // and only with the runId reserved for it.
-                if (this.active !== run || event.runId !== run.runId) return;
-                this.sink?.(event);
-              };
+        const runEvents: SessionEventRecord[] = [];
+        const permissionRequests = new Map<string, Extract<AgentEvent, { type: "permission_request" }>>();
+        const emit = (event: AgentEvent): void => {
+          // Drop events from a stale run: only the active run may emit, and
+          // only with the runId reserved for it.
+          if (this.active !== run || event.runId !== run.runId) return;
+          if (event.type === "permission_request") {
+            permissionRequests.set(event.requestId, event);
+          } else if (event.type === "permission_decision") {
+            const request = permissionRequests.get(event.requestId);
+            if (request !== undefined) {
+              permissionRequests.delete(event.requestId);
+              runEvents.push({
+                type: "permission_decision",
+                ts: event.ts,
+                runId: event.runId,
+                requestId: event.requestId,
+                toolCallId: request.toolCallId,
+                tool: request.tool,
+                risk: request.risk,
+                summary: request.summary,
+                decision: event.decision,
+              });
+            }
+          }
+          this.sink?.(event);
+        };
         let result: AgentRunResult;
         try {
           result = await runTurn({
@@ -378,7 +356,7 @@ export class AgentSession {
             tools: this.tools,
             ...(this.workspaceRoot === undefined ? {} : { workspaceRoot: this.workspaceRoot }),
             ...(this.approve === undefined ? {} : { approve: this.approve }),
-            ...(emit === undefined ? {} : { emit }),
+            emit,
             signal: run.controller.signal,
             ...(this.limits === undefined ? {} : { limits: this.limits }),
             clock: this.clock,
@@ -395,6 +373,7 @@ export class AgentSession {
           .filter((message) => message.role !== "system")
           .map(cloneMessage);
         const nextUsage = accumulateUsage(this.usageValue, result.usage);
+        const nextEvents: SessionEventRecord[] = [...this.eventsValue, ...runEvents];
 
         if (this.store !== undefined) {
           const updatedAt = this.clock();
@@ -407,6 +386,7 @@ export class AgentSession {
             model: this.modelValue,
             messages: nextMessages,
             ...(nextUsage === undefined ? {} : { usage: nextUsage }),
+            ...(nextEvents.length === 0 ? {} : { events: nextEvents }),
           };
           try {
             await this.store.save(snapshot);
@@ -421,6 +401,7 @@ export class AgentSession {
 
         this.history = nextMessages;
         this.usageValue = nextUsage;
+        this.eventsValue = nextEvents;
         next.resolve(result);
       }
     } finally {
