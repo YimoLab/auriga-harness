@@ -207,9 +207,11 @@ export interface ApprovalRequest {
 }
 
 /**
- * allow_once approves only this call. allow_session is reserved for the
- * v0.3 session grant table; in v0.2 a host-returned allow_session is treated
- * as allow_once, and the CLI never offers it.
+ * allow_once approves only this call. allow_session is reserved for session
+ * grants: the stateless runTurn kernel treats it as a single-call approval,
+ * while AgentSession (WBS 2.3) records a grant for the tool + target scope
+ * and auto-allows later calls in the same scope. The CLI card still offers
+ * only deny / allow_once.
  */
 export type ApprovalDecision = "deny" | "allow_once" | "allow_session";
 

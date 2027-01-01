@@ -180,7 +180,7 @@ type ApprovalDecision = "deny" | "allow_once" | "allow_session";
 
 - `summary` 是面向人的简短说明（工具名 + 关键参数，如路径或命令），不替代 `args`。
 - `requestId` 每次审批唯一；`toolCallId` 与模型工具调用对应。
-- `allow_session` 类型在 v0.2 冻结但内核不维护会话授权表：v0.2 收到它与 `allow_once` 同样只放行当前调用；CLI 只提供“拒绝 / 本次允许”。会话级授权表由 v0.3 WBS 2.3 实现。
+- `allow_session` 类型在 v0.2 冻结但内核不维护会话授权表：`runTurn` 收到它与 `allow_once` 同样只放行当前调用；CLI 只提供“拒绝 / 本次允许”。会话级授权表由 v0.3 WBS 2.3 在 `AgentSession` 层实现（`src/session/grants.ts`，授权键为“工具 + 目标范围”，仅驻留会话内存，不持久化、不跨会话复用）。
 - `approve` 抛异常、返回非法值或缺失：按 `deny` 处理并给出明确的拒绝结果文本，绝不默认放行。
 
 ## 6. Provider 能力

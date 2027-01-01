@@ -1,12 +1,14 @@
 /**
- * AgentSession (WBS 2.1 / 2.2).
+ * AgentSession (WBS 2.1 / 2.2 / 2.3).
  *
  * Stateful conversation layer composed on top of the stateless runTurn
  * kernel. The session owns message history, system prompt, the serial turn
- * queue and active-run state, and persists snapshots through a replaceable
- * SessionStore. The kernel never imports this module.
+ * queue, active-run state and the in-memory approval grant table, and
+ * persists snapshots through a replaceable SessionStore. The kernel never
+ * imports this module.
  */
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import type {
   AgentEvent,
   AgentRunResult,
@@ -23,6 +25,8 @@ import type {
 import { runTurn } from "../core/turn.ts";
 import { SESSION_SCHEMA_VERSION, SessionStoreError } from "./store.ts";
 import type { SessionStore, StoredSession } from "./store.ts";
+import { SessionGrantTable, approvalScope } from "./grants.ts";
+import type { SessionGrant } from "./grants.ts";
 
 export interface AgentSessionOptions {
   readonly client: LlmClient;
@@ -30,6 +34,11 @@ export interface AgentSessionOptions {
   readonly model: string;
   readonly systemPrompt?: string;
   readonly workspaceRoot?: string;
+  /**
+   * Host approval callback for gated tools. Returning "allow_session" records
+   * a grant for this session instance; later calls with the same tool and
+   * target scope are auto-allowed without invoking the callback again.
+   */
   readonly approve?: ApprovalCallback;
   readonly emit?: EventSink;
   readonly limits?: RunLimits;
@@ -185,6 +194,7 @@ export class AgentSession {
   private readonly pending: PendingTurn[] = [];
   private active?: ActiveRun;
   private pumping = false;
+  private readonly grantTable = new SessionGrantTable();
 
   private constructor(options: InternalSessionOptions) {
     this.sessionId = options.sessionId;
@@ -193,11 +203,11 @@ export class AgentSession {
     this.modelValue = options.model;
     this.systemPromptValue = options.systemPrompt;
     this.workspaceRoot = options.workspaceRoot;
-    this.approve = options.approve;
     this.sink = options.emit;
     this.limits = options.limits;
     this.clock = options.clock ?? Date.now;
     this.idGenerator = options.idGenerator ?? randomUUID;
+    this.approve = this.wrapApproval(options.approve);
     this.store = options.store;
     this.createdAt = options.createdAt;
     this.updatedAt = options.updatedAt ?? options.createdAt;
@@ -283,6 +293,27 @@ export class AgentSession {
     return this.pending.length;
   }
 
+  /** Snapshot of the approval grants remembered for this session instance. */
+  get grants(): readonly SessionGrant[] {
+    return this.grantTable.list();
+  }
+
+  /** Route approvals through the session grant table before asking the host. */
+  private wrapApproval(host: ApprovalCallback | undefined): ApprovalCallback | undefined {
+    if (host === undefined) return undefined;
+    const root = path.resolve(this.workspaceRoot ?? process.cwd());
+    return async (request, signal) => {
+      const scope = approvalScope(request.tool, request.args, root);
+      if (this.grantTable.has(request.tool, scope)) return "allow_once";
+      const decision = await host(request, signal);
+      // A decision that arrives after the run was cancelled must not create a
+      // grant (WBS 2.2 no-resurrection applies to the grant table too).
+      if (signal.aborted) return decision;
+      if (decision === "allow_session") this.grantTable.add(request.tool, scope, this.clock());
+      return decision;
+    };
+  }
+
   /**
    * Submit one user message. Messages are processed serially; a message sent
    * while another run is active waits in the queue and resolves with its own turn.
@@ -300,6 +331,11 @@ export class AgentSession {
   /** Abort the active run, if any. Queued messages stay queued and run afterwards. */
   cancel(): void {
     this.active?.controller.abort();
+  }
+
+  /** Revoke one grant by tool and scope; returns true when a grant was removed. */
+  revokeGrant(tool: string, scope: string): boolean {
+    return this.grantTable.revoke(tool, scope);
   }
 
   private async pump(): Promise<void> {

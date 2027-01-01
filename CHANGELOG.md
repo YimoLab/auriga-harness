@@ -6,6 +6,8 @@
 
 ### Added
 
+- 会话级授权表（WBS 2.3）：`src/session/grants.ts` 提供 `approvalScope(tool, args, workspaceRoot)`（路径工具取归一化绝对路径、`run_command` 取 program + args + shell、其余取规范 JSON）与 `SessionGrantTable`；`AgentSession` 收到 `allow_session` 后记录“工具 + 目标范围”授权，同会话同范围后续调用直接放行且不再询问宿主，不同工具 / 不同路径仍重新询问，取消后迟到的 `allow_session` 不记录授权；`AgentSession.grants` 返回授权快照、`revokeGrant(tool, scope)` 撤销后下次重新询问；授权仅驻留会话内存，不随 `SessionStore` 持久化，新会话或 `resume` 的会话不复用；内核 `runTurn` 仍把 `allow_session` 当作单次放行，CLI 卡片保持两项。
+- 新增离线测试 `test/grants.test.ts`（10 条）：`approvalScope` 路径 / 命令 / 规范 JSON 归一，`SessionGrantTable` 增删查与快照不可变，`AgentSession` 记住 / 复用 / 撤销授权、不同工具与路径重新询问、授权不持久化且不跨会话复用、取消后迟到批准不记录；测试总数增至 128。
 - 运行生命周期与取消不复活（WBS 2.2）：`src/core/abort.ts` 提供 `awaitWithSignal(promise, signal)`，取消时立即以 `AbortError` 结束并忽略上游后续结算；`AgentTurnRequest` 新增可选 `runId`，`AgentSession` 在发起前预留 run id（`activeRunId` 可查）并只转发当前活动 run 且 `runId` 匹配的事件，被取消 run 的迟到事件与模型 / 工具结果不写入会话；模型调用、审批回调与工具执行三处均与取消信号竞速，忽略 `signal` 的客户端、审批回调或工具会被立即中止且其迟到返回值被丢弃；`runTurn` 校验 `runId` 为非空字符串。
 - 新增离线竞态测试 6 条：`run-turn.test.ts` 覆盖预留 `runId` 与校验、忽略信号的模型调用、取消后才批准的审批；`approval.test.ts` 覆盖忽略信号的审批回调；`pipeline.test.ts` 覆盖忽略信号的工具；`session.test.ts` 覆盖活动 run 预留 id 与取消后迟到响应被忽略；测试总数增至 118。
 - 会话层 `AgentSession`（WBS 2.1）：`src/session/session.ts` 持有消息历史、system prompt、串行回合队列、运行状态与累计 usage，提供 `create / resume / send / cancel`，历史经请求传入无状态 `runTurn`；并发 `send` 按提交顺序排队，`cancel` 中止当前活动 run 且队列中消息继续执行；`src/session/store.ts` 定义 `SessionStore` 接口（`load` / `save`、`StoredSession` 快照、`SESSION_SCHEMA_VERSION = 1`）与 `InMemorySessionStore`；`src/index.ts` 导出会话模块。
